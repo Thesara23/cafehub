@@ -1,0 +1,18 @@
+{
+  "expo": {
+    "name": "CaféHub",
+    "slug": "cafehub",
+    "scheme": "cafehub",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "ios": {
+      "bundleIdentifier": "com.cafehub.app"
+    },
+    "android": {
+      "package": "com.cafehub.app"
+    },
+    "plugins": [
+      "expo-secure-store"
+    ]
+  }
+}

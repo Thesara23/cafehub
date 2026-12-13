@@ -1,0 +1,11 @@
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+coverage/
+work/npm-cache/
+*.tsbuildinfo
+work/
+mobile/.expo/
+mobile/dist/

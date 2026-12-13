@@ -1,0 +1,214 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  OWNER
+  KITCHEN
+  WAITER
+}
+
+enum PlatformRole {
+  PLATFORM_ADMIN
+}
+
+enum AttributeState {
+  YES
+  NO
+  UNKNOWN
+}
+
+enum OrderStatus {
+  PENDING
+  ACCEPTED
+  PREPARING
+  READY
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  UNPAID
+  SETTLED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  PAY_AT_PICKUP
+  ONLINE
+}
+
+model User {
+  id           String       @id @default(cuid())
+  name         String
+  email        String       @unique
+  passwordHash String
+  memberships  Membership[]
+  platformGrants PlatformGrant[]
+  orders       Order[]
+  events       OrderEvent[]
+  createdAt    DateTime     @default(now())
+}
+
+model Cafe {
+  id             String          @id @default(cuid())
+  slug           String          @unique
+  name           String
+  description    String          @default("")
+  address        String
+  city           String
+  latitude       Float?
+  longitude      Float?
+  published      Boolean         @default(false)
+  verified       Boolean         @default(false)
+  quiet          AttributeState  @default(UNKNOWN)
+  wifi           AttributeState  @default(UNKNOWN)
+  outdoorSeating AttributeState  @default(UNKNOWN)
+  accessible     AttributeState  @default(UNKNOWN)
+  memberships    Membership[]
+  categories     MenuCategory[]
+  items          MenuItem[]
+  orders         Order[]
+  createdAt      DateTime        @default(now())
+}
+
+model PlatformGrant {
+  id     String       @id @default(cuid())
+  userId String
+  role   PlatformRole
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+}
+
+model Membership {
+  id     String @id @default(cuid())
+  userId String
+  cafeId String
+  role   Role
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cafe   Cafe   @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cafeId, role])
+  @@index([cafeId, role])
+}
+
+model MenuCategory {
+  id        String     @id @default(cuid())
+  cafeId    String
+  name      String
+  sortOrder Int        @default(0)
+  cafe      Cafe       @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  items     MenuItem[]
+
+  @@index([cafeId, sortOrder])
+}
+
+model MenuItem {
+  id             String          @id @default(cuid())
+  cafeId         String
+  categoryId     String
+  name           String
+  description    String          @default("")
+  priceMinor     Int
+  currency       String          @default("IRR")
+  available      Boolean         @default(true)
+  cafe           Cafe            @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  category       MenuCategory    @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  modifierGroups ModifierGroup[]
+  orderLines     OrderLine[]
+
+  @@index([cafeId, available])
+}
+
+model ModifierGroup {
+  id        String           @id @default(cuid())
+  itemId    String
+  name      String
+  required  Boolean          @default(false)
+  minSelect Int              @default(0)
+  maxSelect Int              @default(1)
+  item      MenuItem         @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  options   ModifierOption[]
+}
+
+model ModifierOption {
+  id             String        @id @default(cuid())
+  groupId        String
+  name           String
+  priceDeltaMinor Int          @default(0)
+  available      Boolean       @default(true)
+  group          ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  cafeId          String
+  customerId      String
+  idempotencyKey  String
+  status          OrderStatus   @default(PENDING)
+  paymentStatus   PaymentStatus @default(UNPAID)
+  paymentMethod   PaymentMethod @default(PAY_AT_PICKUP)
+  currency        String        @default("IRR")
+  subtotalMinor   Int
+  totalMinor      Int
+  note            String        @default("")
+  cafe            Cafe          @relation(fields: [cafeId], references: [id])
+  customer        User          @relation(fields: [customerId], references: [id])
+  lines           OrderLine[]
+  events          OrderEvent[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@unique([customerId, idempotencyKey])
+  @@index([cafeId, status, createdAt])
+  @@index([customerId, createdAt])
+}
+
+model OrderLine {
+  id             String    @id @default(cuid())
+  orderId        String
+  menuItemId     String?
+  itemName       String
+  quantity       Int
+  unitPriceMinor Int
+  lineTotalMinor Int
+  modifiers      Json
+  order           Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem        MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+}
+
+model OrderEvent {
+  id        String      @id @default(cuid())
+  orderId   String
+  actorId   String
+  fromStatus OrderStatus?
+  toStatus  OrderStatus?
+  action    String
+  note      String      @default("")
+  createdAt DateTime    @default(now())
+  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor     User        @relation(fields: [actorId], references: [id])
+
+  @@index([orderId, createdAt])
+}
+
+model CafeAuditLog {
+  id           String   @id @default(cuid())
+  actorId      String
+  cafeId       String?
+  action       String
+  resourceType String
+  resourceId   String
+  details      Json
+  createdAt    DateTime @default(now())
+
+  @@index([actorId, createdAt])
+}
