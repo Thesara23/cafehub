@@ -2,27 +2,26 @@
 
 Multi-café discovery, digital menus, pickup ordering, and staff fulfillment. Next.js, Expo, PostgreSQL, and Prisma.
 
-See the [feature inventory](CAFEHUB-STATUS.md) and [mobile setup](mobile/README.md).
+See the [feature inventory](CAFEHUB-STATUS.md), [mobile setup](mobile/README.md), [mobile release roadmap](docs/CafeHub-Mobile-Roadmap.md), and [build master prompt](docs/CafeHub-Mobile-Build-Master-Prompt.md).
 
 ## Local setup
 
 1. Install Node.js 20+ and PostgreSQL 15+.
-2. Copy `.env.example` to `.env` and set `DATABASE_URL` plus a random `SESSION_SECRET` of at least 32 characters.
-3. Create the database named in `DATABASE_URL`.
-4. Run `npm install`, `npm run db:migrate -- --name init`, `npm run db:seed`, then `npm run dev`.
+2. Copy `.env.example` to `.env`. Set `DATABASE_URL`, a random `SESSION_SECRET` of at least 32 characters, and a unique `CAFEHUB_SEED_PASSWORD` of at least 12 characters.
+3. Create an empty development database named in `DATABASE_URL`. If your database already has tables or records, stop and back it up before applying the baseline migration.
+4. Run `npm ci`, `npm run db:migrate`, `npm run db:seed`, then `npm run dev`.
 5. Open `http://localhost:3000`.
 
-Seed password for the supplied accounts is `CafeHub2026!`.
+The seed creates development accounts only. It reads `CAFEHUB_SEED_PASSWORD` from `.env`, hashes it, and does not replace existing account passwords on repeat runs. Never use development accounts or secrets in production.
 
-| Email | Access |
+| Primary demo login | Access |
 | --- | --- |
+| Signed out | Guest discovery and public menus |
 | `owner@cafehub.test` | Roshan House owner |
-| `kitchen@cafehub.test` | Roshan House kitchen |
-| `sara@cafehub.test` | Blue Door Coffee owner |
-| `mehdi@cafehub.test` | Blue Door Coffee kitchen |
-| `customer@cafehub.test` | Customer |
-| `customer2@cafehub.test` | Separate customer for access checks |
 | `admin@cafehub.test` | Platform café verification |
+| `customer@cafehub.test` | Signed-in customer and personal orders |
+
+Additional seeded fixtures cover Blue Door Coffee ownership, kitchen access, and cross-customer isolation checks.
 
 ## What works
 
@@ -33,9 +32,16 @@ Seed password for the supplied accounts is `CafeHub2026!`.
 - Separately granted platform admin café verification, with audit events for verification and revocation.
 - Order snapshots, a unique per-customer idempotency key, expected-state status updates, and actor/time order events.
 
+## Mobile install targets
+
+The mobile app is an Expo source project. No signed phone install package has been produced yet. The release plan targets an Android APK for internal installation, an Android AAB for Google Play, and an iOS TestFlight beta. Phones do not install Windows `.exe` files. A Windows desktop `.exe` would be a separate product target.
+
 ## Known gaps and decisions
 
-- No UML, existing migration history, or database was supplied in the starter workspace. The first migration is committed from the Prisma schema; it has not been applied in this environment.
+- The mobile project still needs a committed lockfile, release build profiles, signed builds, and physical-device verification.
+- GitHub Actions checks, branch rules, and release artifacts are not configured yet.
+
+- No UML or existing migration history was supplied in the starter workspace. A baseline migration is generated from the Prisma schema in `prisma/migrations/`; it has not been applied to a database in this environment.
 - Pilot currency is IRR, stored as integer minor units. Confirm the market's intended currency unit before production; current demo prices are expressed as IRR amounts.
 - Demo cafés use Tehran as sample location data. Confirm launch market and currency formatting before production.
 - Owners and kitchen staff can reject pending orders. Customers can cancel only pending orders. Cancellation after acceptance stays disabled until the owner defines the operational rule.

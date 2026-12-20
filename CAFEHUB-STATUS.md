@@ -1,6 +1,6 @@
 # CaféHub feature inventory
 
-The first platforms are responsive web and Expo for iOS and Android. Both use the same PostgreSQL backend. The mobile app includes discovery, café menus, sign-in, pickup checkout, order tracking, and pending cancellation. Owner, kitchen, admin, and registration screens are available on web.
+The first platforms are responsive web and Expo for iOS and Android. Both use the same PostgreSQL backend. The mobile app includes discovery, café menus, sign-in, pickup checkout, order tracking, and pending cancellation. Owner, kitchen, admin, and registration screens are available on web. No signed APK, AAB, or iOS build has been produced.
 
 The Figma design guides the espresso and terracotta palette, cream background, editorial typography, cards, and compact navigation. The prototype's café photos, maps, ratings, story feed, reviews, notifications, delivery, and dine-in screens are still future work. The initial customer views use café illustrations and the real catalogue without prototype data.
 
@@ -21,9 +21,10 @@ The Figma design guides the espresso and terracotta palette, cream background, e
 - `src/app/` contains the responsive Next.js web screens and HTTP routes. The main stylesheet is `src/app/styles.css`.
 - `src/lib/` contains authentication, access checks, order rules, and the PostgreSQL integration tests.
 - `mobile/` contains the Expo app and its development setup instructions.
-- `prisma/` contains the PostgreSQL schema, initial migration, and development seed for Roshan House and Blue Door Coffee.
+- `prisma/` contains the PostgreSQL schema, generated baseline migration, and development seed for Roshan House and Blue Door Coffee.
+- `docs/` contains the release roadmap and build master prompt.
 - `README.md` and `.env.example` describe local setup. `CAFEHUB-MASTER-PROMPT.md` contains the full product brief and roadmap.
 
 ## Verification
 
-The last recorded PostgreSQL suite attempt stopped during setup because the database was unreachable. The Figma Make preview was inspected while signed in.
+The last recorded PostgreSQL suite attempt stopped during setup because the database was unreachable. The Figma Make preview was inspected while signed in. The seed credential changes are not yet verified against a database.

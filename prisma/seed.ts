@@ -3,7 +3,11 @@ import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 async function main() {
-  const passwordHash = await bcrypt.hash("CafeHub2026!", 10);
+  const seedPassword = process.env.CAFEHUB_SEED_PASSWORD;
+  if (!seedPassword || seedPassword.length < 12) {
+    throw new Error("Set CAFEHUB_SEED_PASSWORD to a unique password with at least 12 characters before seeding.");
+  }
+  const passwordHash = await bcrypt.hash(seedPassword, 10);
   const accounts = [
     ["Niloofar Owner", "owner@cafehub.test"],
     ["Arman Kitchen", "kitchen@cafehub.test"],
@@ -14,7 +18,7 @@ async function main() {
     ["Platform Admin", "admin@cafehub.test"],
   ] as const;
   const users = new Map<string, { id: string }>();
-  for (const [name, email] of accounts) users.set(email, await prisma.user.upsert({ where: { email }, update: { name, passwordHash }, create: { name, email, passwordHash } }));
+  for (const [name, email] of accounts) users.set(email, await prisma.user.upsert({ where: { email }, update: {}, create: { name, email, passwordHash } }));
   await prisma.platformGrant.upsert({ where: { userId_role: { userId: users.get("admin@cafehub.test")!.id, role: PlatformRole.PLATFORM_ADMIN } }, update: {}, create: { userId: users.get("admin@cafehub.test")!.id, role: PlatformRole.PLATFORM_ADMIN } });
 
   const cafes = [
