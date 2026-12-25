@@ -263,6 +263,7 @@ function CafeHub() {
           {session ? <>
             <Text style={styles.title}>{session.name}</Text>
             <Action label="Sign out" outline disabled={busy} onPress={() => run(async () => {
+              await request("/api/auth/logout", { session, method: "POST", body: {} });
               await SecureStore.deleteItemAsync(sessionKey);
               setSession(null); setOrders([]); setLines({}); setQuote(null); setMenu(null);
             })} />

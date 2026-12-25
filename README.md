@@ -7,8 +7,8 @@ See the [feature inventory](CAFEHUB-STATUS.md), [mobile setup](mobile/README.md)
 ## Local setup
 
 1. Install Node.js 20+ and PostgreSQL 15+.
-2. Copy `.env.example` to `.env`. Set `DATABASE_URL`, a random `SESSION_SECRET` of at least 32 characters, and a unique `CAFEHUB_SEED_PASSWORD` of at least 12 characters.
-3. Create an empty development database named in `DATABASE_URL`. If your database already has tables or records, stop and back it up before applying the baseline migration.
+2. Copy `.env.example` to `.env`. Set `DATABASE_URL`, `TEST_DATABASE_URL`, `CAFEHUB_BASE_URL`, and a unique `CAFEHUB_SEED_PASSWORD` of at least 12 characters. Keep credentials only in the ignored `.env` file.
+3. Create an empty local development database named `cafehub_dev` (or `cafehub_dev_<suffix>`) and use that name in `DATABASE_URL`. If your database already has tables or records, stop and back it up before applying the baseline migration.
 4. Run `npm ci`, `npm run db:migrate`, `npm run db:seed`, then `npm run dev`.
 5. Open `http://localhost:3000`.
 
@@ -26,10 +26,11 @@ Additional seeded fixtures cover Blue Door Coffee ownership, kitchen access, and
 ## What works
 
 - Published café discovery by city/name and known atmosphere/accessibility attributes; unknown amenity values remain visible.
-- Café pages, directions, live menus, customer registration/login, pickup quote and checkout, customer order polling and pending-only cancellation.
+- Café pages, directions, live menus, registration/login/logout, email verification, password reset/change, pickup quote and checkout, customer order polling and pending-only cancellation.
 - Owner profile, amenity, category, item, price, availability, and modifier-group editing.
 - Café-scoped owner/kitchen queue, fulfillment transitions, payment-at-pickup settlement, and settlement-gated completion.
-- Separately granted platform admin café verification, with audit events for verification and revocation.
+- Platform `ADMIN` café verification, with audit events for verification and revocation. Café access is separately assigned through exact-café `OWNER`, `MANAGER`, `KITCHEN`, and `WAITER` memberships.
+- Argon2id password hashes, SHA-256-hashed opaque server-side sessions and one-use reset/verification tokens; password changes revoke other sessions.
 - Order snapshots, a unique per-customer idempotency key, expected-state status updates, and actor/time order events.
 
 ## Mobile install targets
@@ -37,6 +38,8 @@ Additional seeded fixtures cover Blue Door Coffee ownership, kitchen access, and
 The mobile app is an Expo source project. No signed phone install package has been produced yet. The release plan targets an Android APK for internal installation, an Android AAB for Google Play, and an iOS TestFlight beta. Phones do not install Windows `.exe` files. A Windows desktop `.exe` would be a separate product target.
 
 ## Known gaps and decisions
+
+- Identity email delivery is development-only and redacts link tokens in console output. A production `EmailSender` provider must be selected and implemented before a production server will start. Existing bcrypt password hashes are upgraded on successful login.
 
 - The mobile project still needs a committed lockfile, release build profiles, signed builds, and physical-device verification.
 - GitHub Actions checks, branch rules, and release artifacts are not configured yet.

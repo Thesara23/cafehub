@@ -1,27 +1,44 @@
-import { SignJWT, jwtVerify } from "jose";
 import { cookies } from "next/headers";
-import { prisma } from "@/lib/prisma";
+import { identityService } from "@/lib/identity/service";
+
 const cookieName = "cafehub_session";
-function key() {
-  const secret = process.env.SESSION_SECRET;
-  if (!secret || secret.length < 32) throw new Error("SESSION_SECRET must contain at least 32 characters");
-  return new TextEncoder().encode(secret);
+const cookieOptions = {
+  httpOnly: true,
+  sameSite: "lax" as const,
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+  maxAge: 604800,
+};
+
+async function tokenFor(request?: Request) {
+  const header = request?.headers.get("authorization");
+  if (header !== null && header !== undefined) return /^Bearer ([A-Za-z0-9_-]+)$/i.exec(header)?.[1];
+  if (request) return request.headers.get("cookie")?.split(";").map(value => value.trim()).find(value => value.startsWith(cookieName + "="))?.slice(cookieName.length + 1);
+  return (await cookies()).get(cookieName)?.value;
 }
-export function signSession(userId: string) {
-  return new SignJWT({ sub: userId }).setProtectedHeader({ alg: "HS256" }).setIssuedAt().setExpirationTime("7d").sign(key());
-}
-export async function createSession(userId: string) {
-  const token = await signSession(userId);
-  (await cookies()).set(cookieName, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 7 });
-}
-export async function clearSession() { (await cookies()).delete(cookieName); }
+
 export async function currentUser(request?: Request) {
-  const authorization = request?.headers.get("authorization");
-  const token = authorization ? /^Bearer ([^ ]+)$/i.exec(authorization)?.[1] : (await cookies()).get(cookieName)?.value;
+  const token = await tokenFor(request);
   if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
-    if (!payload.sub) return null;
-    return prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, name: true, email: true } });
-  } catch { return null; }
+  return identityService.currentSession(token);
+}
+
+export async function createSessionToken(userId: string) {
+  return identityService.createSession(userId);
+}
+
+export async function setSessionCookie(token: string) {
+  (await cookies()).set(cookieName, token, cookieOptions);
+}
+
+export async function createSession(userId: string) {
+  const token = await createSessionToken(userId);
+  await setSessionCookie(token);
+  return token;
+}
+
+export async function clearSession(request?: Request) {
+  const user = await currentUser(request);
+  if (user) await identityService.revokeAllSessions(user.id);
+  (await cookies()).delete(cookieName);
 }

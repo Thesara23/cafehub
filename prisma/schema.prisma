@@ -12,10 +12,20 @@ enum Role {
   OWNER
   KITCHEN
   WAITER
+  MANAGER
+}
+
+enum LegacyPlatformRole {
+  PLATFORM_ADMIN
+
+  @@map("PlatformRole")
 }
 
 enum PlatformRole {
-  PLATFORM_ADMIN
+  USER
+  ADMIN
+
+  @@map("PlatformRoleIdentity")
 }
 
 enum AttributeState {
@@ -46,49 +56,55 @@ enum PaymentMethod {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  name         String
-  email        String       @unique
-  passwordHash String
-  memberships  Membership[]
-  platformGrants PlatformGrant[]
-  orders       Order[]
-  events       OrderEvent[]
-  createdAt    DateTime     @default(now())
+  id                      String                   @id @default(cuid())
+  name                    String
+  email                   String                   @unique
+  emailVerifiedAt         DateTime?
+  platformRole            PlatformRole             @default(USER)
+  sessionVersion          Int                      @default(0)
+  passwordHash            String
+  cafeMemberships         CafeMembership[]
+  platformGrants          PlatformGrant[]
+  sessions                AuthSession[]
+  passwordResetTokens     PasswordResetToken[]
+  emailVerificationTokens EmailVerificationToken[]
+  orders                  Order[]
+  events                  OrderEvent[]
+  createdAt               DateTime                 @default(now())
 }
 
 model Cafe {
-  id             String          @id @default(cuid())
-  slug           String          @unique
+  id             String           @id @default(cuid())
+  slug           String           @unique
   name           String
-  description    String          @default("")
+  description    String           @default("")
   address        String
   city           String
   latitude       Float?
   longitude      Float?
-  published      Boolean         @default(false)
-  verified       Boolean         @default(false)
-  quiet          AttributeState  @default(UNKNOWN)
-  wifi           AttributeState  @default(UNKNOWN)
-  outdoorSeating AttributeState  @default(UNKNOWN)
-  accessible     AttributeState  @default(UNKNOWN)
-  memberships    Membership[]
+  published      Boolean          @default(false)
+  verified       Boolean          @default(false)
+  quiet          AttributeState   @default(UNKNOWN)
+  wifi           AttributeState   @default(UNKNOWN)
+  outdoorSeating AttributeState   @default(UNKNOWN)
+  accessible     AttributeState   @default(UNKNOWN)
+  memberships    CafeMembership[]
   categories     MenuCategory[]
   items          MenuItem[]
   orders         Order[]
-  createdAt      DateTime        @default(now())
+  createdAt      DateTime         @default(now())
 }
 
 model PlatformGrant {
-  id     String       @id @default(cuid())
+  id     String             @id @default(cuid())
   userId String
-  role   PlatformRole
-  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   LegacyPlatformRole
+  user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, role])
 }
 
-model Membership {
+model CafeMembership {
   id     String @id @default(cuid())
   userId String
   cafeId String
@@ -98,6 +114,44 @@ model Membership {
 
   @@unique([userId, cafeId, role])
   @@index([cafeId, role])
+  @@map("Membership")
+}
+
+model AuthSession {
+  id             String    @id @default(cuid())
+  tokenHash      String    @unique
+  userId         String
+  sessionVersion Int
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }
 
 model MenuCategory {
@@ -140,32 +194,32 @@ model ModifierGroup {
 }
 
 model ModifierOption {
-  id             String        @id @default(cuid())
-  groupId        String
-  name           String
-  priceDeltaMinor Int          @default(0)
-  available      Boolean       @default(true)
-  group          ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  id              String        @id @default(cuid())
+  groupId         String
+  name            String
+  priceDeltaMinor Int           @default(0)
+  available       Boolean       @default(true)
+  group           ModifierGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
 }
 
 model Order {
-  id              String        @id @default(cuid())
-  cafeId          String
-  customerId      String
-  idempotencyKey  String
-  status          OrderStatus   @default(PENDING)
-  paymentStatus   PaymentStatus @default(UNPAID)
-  paymentMethod   PaymentMethod @default(PAY_AT_PICKUP)
-  currency        String        @default("IRR")
-  subtotalMinor   Int
-  totalMinor      Int
-  note            String        @default("")
-  cafe            Cafe          @relation(fields: [cafeId], references: [id])
-  customer        User          @relation(fields: [customerId], references: [id])
-  lines           OrderLine[]
-  events          OrderEvent[]
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  id             String        @id @default(cuid())
+  cafeId         String
+  customerId     String
+  idempotencyKey String
+  status         OrderStatus   @default(PENDING)
+  paymentStatus  PaymentStatus @default(UNPAID)
+  paymentMethod  PaymentMethod @default(PAY_AT_PICKUP)
+  currency       String        @default("IRR")
+  subtotalMinor  Int
+  totalMinor     Int
+  note           String        @default("")
+  cafe           Cafe          @relation(fields: [cafeId], references: [id])
+  customer       User          @relation(fields: [customerId], references: [id])
+  lines          OrderLine[]
+  events         OrderEvent[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
 
   @@unique([customerId, idempotencyKey])
   @@index([cafeId, status, createdAt])
@@ -181,21 +235,21 @@ model OrderLine {
   unitPriceMinor Int
   lineTotalMinor Int
   modifiers      Json
-  order           Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  menuItem        MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem       MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
 }
 
 model OrderEvent {
-  id        String      @id @default(cuid())
-  orderId   String
-  actorId   String
+  id         String       @id @default(cuid())
+  orderId    String
+  actorId    String
   fromStatus OrderStatus?
-  toStatus  OrderStatus?
-  action    String
-  note      String      @default("")
-  createdAt DateTime    @default(now())
-  order     Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  actor     User        @relation(fields: [actorId], references: [id])
+  toStatus   OrderStatus?
+  action     String
+  note       String       @default("")
+  createdAt  DateTime     @default(now())
+  order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor      User         @relation(fields: [actorId], references: [id])
 
   @@index([orderId, createdAt])
 }
@@ -211,4 +265,12 @@ model CafeAuditLog {
   createdAt    DateTime @default(now())
 
   @@index([actorId, createdAt])
+}
+
+model AuthRateLimit {
+  key         String
+  windowStart DateTime
+  count       Int
+
+  @@id([key, windowStart])
 }

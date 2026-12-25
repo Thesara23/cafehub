@@ -1,6 +1,6 @@
 import { Prisma, type OrderStatus, type Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { requireMembership } from "@/lib/access";
+import { lockMembership } from "@/lib/access";
 
 const transitions: Record<OrderStatus, OrderStatus[]> = {
   PENDING: ["ACCEPTED", "REJECTED"], ACCEPTED: ["PREPARING"],
@@ -82,7 +82,7 @@ export async function transitionOrder(actorId: string, orderId: string, next: Or
   try { return await prisma.$transaction(async tx => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new DomainError("NOT_FOUND", "Order not found.");
-    await requireMembership(actorId, order.cafeId, roles);
+    await lockMembership(tx, actorId, order.cafeId, next === "COMPLETED" ? ["OWNER"] : roles.filter(role => role === "OWNER" || role === "KITCHEN" || role === "MANAGER"));
     if (!transitions[order.status].includes(next)) throw new DomainError("INVALID_TRANSITION", `Cannot move an order from ${order.status} to ${next}.`);
     if (next === "COMPLETED" && order.paymentStatus !== "SETTLED") throw new DomainError("SETTLEMENT_REQUIRED", "Record payment at pickup before completing handoff.");
     const updated = await tx.order.updateMany({ where: { id: orderId, status: order.status }, data: { status: next } });
@@ -107,7 +107,7 @@ export async function settleOrder(actorId: string, orderId: string) {
   try { return await prisma.$transaction(async tx => {
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new DomainError("NOT_FOUND", "Order not found.");
-    await requireMembership(actorId, order.cafeId, ["OWNER", "KITCHEN"]);
+    await lockMembership(tx, actorId, order.cafeId, ["OWNER"]);
     if (order.paymentStatus !== "UNPAID" || order.paymentMethod !== "PAY_AT_PICKUP") throw new DomainError("INVALID_PAYMENT", "This order cannot be settled at pickup.");
     if (order.status !== "READY") throw new DomainError("INVALID_PAYMENT", "Record payment when the order is ready for pickup.");
     const changed = await tx.order.updateMany({ where: { id: orderId, paymentStatus: "UNPAID", status: "READY" }, data: { paymentStatus: "SETTLED" } });

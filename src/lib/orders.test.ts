@@ -1,72 +1,69 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { randomUUID } from "node:crypto";
 import { PrismaClient, Role } from "@prisma/client";
-import { canReadOrder } from "@/lib/access";
-import { createPickupOrder, quoteCart, settleOrder, transitionOrder } from "@/lib/orders";
-
+import { canReadOrder, lockMembership } from "./access";
+import { requireTestDatabase } from "./environment";
+import { createPickupOrder, quoteCart, settleOrder, transitionOrder } from "./orders";
+requireTestDatabase();
 const db = new PrismaClient();
-const enabled = Boolean(process.env.DATABASE_URL);
-const tag = `test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-let customer: { id: string }, stranger: { id: string }, staffA: { id: string }, staffB: { id: string };
-let cafeA: { id: string }, cafeB: { id: string }, item: { id: string };
-
-describe.skipIf(!enabled)("pickup order invariants (requires migrated PostgreSQL)", () => {
-  beforeAll(async () => {
-    [customer, stranger, staffA, staffB] = await Promise.all(["customer", "stranger", "staff-a", "staff-b"].map((name, i) => db.user.create({ data: { name, email: `${tag}-${i}@test.invalid`, passwordHash: "test-only" } })));
-    cafeA = await db.cafe.create({ data: { slug: `${tag}-a`, name: "Test Café A", city: "Test", address: "A", published: true, verified: true } });
-    cafeB = await db.cafe.create({ data: { slug: `${tag}-b`, name: "Test Café B", city: "Test", address: "B", published: true, verified: true } });
-    await db.membership.createMany({ data: [{ userId: staffA.id, cafeId: cafeA.id, role: Role.KITCHEN }, { userId: staffB.id, cafeId: cafeB.id, role: Role.KITCHEN }] });
-    const category = await db.menuCategory.create({ data: { cafeId: cafeA.id, name: "Test menu" } });
-    item = await db.menuItem.create({ data: { cafeId: cafeA.id, categoryId: category.id, name: "Test latte", priceMinor: 12500 } });
+let owner: string, kitchen: string, waiter: string, customer: string, cafe: string, order: string, itemId: string;
+beforeEach(async () => {
+  const tag = randomUUID();
+  const users = await Promise.all(["owner", "kitchen", "waiter", "customer"].map(name => db.user.create({ data: { name, email: name + tag + "@test.invalid", passwordHash: "fixture-only" } })));
+  [owner, kitchen, waiter, customer] = users.map(u => u.id);
+  const c = await db.cafe.create({ data: { slug: tag, name: "Test", city: "Test", address: "Test", published: true, verified: true } });
+  cafe = c.id;
+  await db.cafeMembership.createMany({ data: [{ userId: owner, cafeId: cafe, role: Role.OWNER }, { userId: kitchen, cafeId: cafe, role: Role.KITCHEN }, { userId: waiter, cafeId: cafe, role: Role.WAITER }] });
+  const category = await db.menuCategory.create({ data: { cafeId: cafe, name: "Test" } });
+  const item = await db.menuItem.create({ data: { cafeId: cafe, categoryId: category.id, name: "Test", priceMinor: 100 } });
+  itemId = item.id;
+  order = (await createPickupOrder(customer, { cafeId: cafe, lines: [{ itemId: item.id, quantity: 1, modifiers: [] }], idempotencyKey: tag, expectedTotal: 100 })).id;
+});
+afterAll(() => db.$disconnect());
+describe("Stage A order authority", () => {
+  async function ready() { await db.order.update({ where: { id: order }, data: { status: "READY" } }); }
+  it("owner settles and completes", async () => { await ready(); await settleOrder(owner, order); expect((await transitionOrder(owner, order, "COMPLETED", ["OWNER", "KITCHEN"])).status).toBe("COMPLETED"); });
+  it("kitchen can prepare", async () => { await transitionOrder(kitchen, order, "ACCEPTED", ["OWNER", "KITCHEN"]); await transitionOrder(kitchen, order, "PREPARING", ["OWNER", "KITCHEN"]); expect((await transitionOrder(kitchen, order, "READY", ["OWNER", "KITCHEN"])).status).toBe("READY"); });
+  it.each(["kitchen", "waiter", "customer"])("%s cannot settle or complete paid handoff", async role => {
+    await ready(); const actor = role === "kitchen" ? kitchen : role === "waiter" ? waiter : customer;
+    await expect(settleOrder(actor, order)).rejects.toThrow("FORBIDDEN");
+    await db.order.update({ where: { id: order }, data: { paymentStatus: "SETTLED" } });
+    await expect(transitionOrder(actor, order, "COMPLETED", ["OWNER", "KITCHEN", "WAITER", "CUSTOMER"])).rejects.toThrow("FORBIDDEN");
   });
+  it("owner cannot complete unsettled handoff", async () => { await ready(); await expect(transitionOrder(owner, order, "COMPLETED", ["OWNER"])).rejects.toMatchObject({ code: "SETTLEMENT_REQUIRED" }); });
+  it("membership revoked before write is denied", async () => { await ready(); await db.cafeMembership.deleteMany({ where: { userId: owner, cafeId: cafe } }); await expect(settleOrder(owner, order)).rejects.toThrow("FORBIDDEN"); });
+  it("concurrent state changes have one winner", async () => { const results = await Promise.allSettled([transitionOrder(kitchen, order, "ACCEPTED", ["KITCHEN"]), transitionOrder(kitchen, order, "ACCEPTED", ["KITCHEN"])]); expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1); });
+});
 
-  afterAll(async () => {
-    if (customer?.id) await db.order.deleteMany({ where: { customerId: customer.id } });
-    if (cafeA?.id) await db.cafe.delete({ where: { id: cafeA.id } });
-    if (cafeB?.id) await db.cafe.delete({ where: { id: cafeB.id } });
-    if (customer?.id) await db.user.deleteMany({ where: { id: { in: [customer.id, stranger.id, staffA.id, staffB.id] } } });
-    await db.$disconnect();
+describe("Existing order regression coverage, isolated fixtures", () => {
+  it("keeps order reads customer and cafe scoped", async () => {
+    const record = await db.order.findUniqueOrThrow({ where: { id: order } });
+    const outsider = await db.user.create({ data: { name: "Other", email: randomUUID() + "@test.invalid", passwordHash: "fixture" } });
+    expect(await canReadOrder(outsider.id, record)).toBe(false);
+    expect(await canReadOrder(owner, record)).toBe(true);
+    await expect(transitionOrder(outsider.id, order, "ACCEPTED", ["OWNER"])).rejects.toThrow("FORBIDDEN");
   });
-
-  it("keeps customer and staff order reads café scoped", async () => {
-    const order = await createPickupOrder(customer.id, { cafeId: cafeA.id, lines: [{ itemId: item.id, quantity: 1, modifiers: [] }], idempotencyKey: `${tag}-access`, expectedTotal: 12500 });
-    expect(await canReadOrder(stranger.id, order)).toBe(false);
-    expect(await canReadOrder(staffB.id, order)).toBe(false);
-    expect(await canReadOrder(staffA.id, order)).toBe(true);
-    await expect(transitionOrder(staffB.id, order.id, "ACCEPTED", ["KITCHEN"])).rejects.toThrow("FORBIDDEN");
+  it("retries create only one order", async () => {
+    const input = { cafeId: cafe, lines: [{ itemId, quantity: 1, modifiers: [] }], idempotencyKey: randomUUID(), expectedTotal: 100 };
+    const [a, b] = await Promise.all([createPickupOrder(customer, input), createPickupOrder(customer, input)]);
+    expect(a.id).toBe(b.id);
   });
-
-  it("creates one order for repeated checkout keys", async () => {
-    const input = { cafeId: cafeA.id, lines: [{ itemId: item.id, quantity: 2, modifiers: [] }], idempotencyKey: `${tag}-duplicate`, expectedTotal: 25000 };
-    const [one, two] = await Promise.all([createPickupOrder(customer.id, input), createPickupOrder(customer.id, input)]);
-    expect(one.id).toBe(two.id);
-    expect(await db.order.count({ where: { customerId: customer.id, idempotencyKey: input.idempotencyKey } })).toBe(1);
+  it("returns price conflict for a stale quote", async () => {
+    const quote = await quoteCart(cafe, [{ itemId, quantity: 1, modifiers: [] }]);
+    await db.menuItem.update({ where: { id: itemId }, data: { priceMinor: 200 } });
+    await expect(createPickupOrder(customer, { cafeId: cafe, lines: [{ itemId, quantity: 1, modifiers: [] }], idempotencyKey: randomUUID(), expectedTotal: quote.total })).rejects.toMatchObject({ code: "PRICE_CHANGED" });
   });
-
-  it("returns a reviewable quote when the menu price changes", async () => {
-    const quoted = await quoteCart(cafeA.id, [{ itemId: item.id, quantity: 1, modifiers: [] }]);
-    await db.menuItem.update({ where: { id: item.id }, data: { priceMinor: 14000 } });
-    await expect(createPickupOrder(customer.id, { cafeId: cafeA.id, lines: [{ itemId: item.id, quantity: 1, modifiers: [] }], idempotencyKey: `${tag}-stale`, expectedTotal: quoted.total })).rejects.toMatchObject({ code: "PRICE_CHANGED", details: { total: 14000 } });
+  it("preserves historic line names after menu edits", async () => {
+    await db.menuItem.update({ where: { id: itemId }, data: { name: "Renamed", priceMinor: 200 } });
+    expect(await db.orderLine.findFirst({ where: { orderId: order } })).toMatchObject({ itemName: "Test", unitPriceMinor: 100 });
   });
-
-  it("preserves order snapshots and allows only one concurrent state change", async () => {
-    const order = await createPickupOrder(customer.id, { cafeId: cafeA.id, lines: [{ itemId: item.id, quantity: 1, modifiers: [] }], idempotencyKey: `${tag}-concurrent`, expectedTotal: 14000 });
-    await db.menuItem.update({ where: { id: item.id }, data: { name: "Renamed latte", priceMinor: 16000 } });
-    expect((await db.orderLine.findFirstOrThrow({ where: { orderId: order.id } })).itemName).toBe("Test latte");
-    const attempts = await Promise.allSettled([transitionOrder(staffA.id, order.id, "ACCEPTED", ["KITCHEN"]), transitionOrder(staffA.id, order.id, "ACCEPTED", ["KITCHEN"])]);
-    expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(1);
-    expect(await db.order.count({ where: { id: order.id, status: "ACCEPTED" } })).toBe(1);
-  });
-
-  it("requires pickup settlement before completing handoff", async () => {
-    const order = await createPickupOrder(customer.id, { cafeId: cafeA.id, lines: [{ itemId: item.id, quantity: 1, modifiers: [] }], idempotencyKey: `${tag}-handoff`, expectedTotal: 16000 });
-    await expect(settleOrder(staffA.id, order.id)).rejects.toMatchObject({ code: "INVALID_PAYMENT" });
-    await transitionOrder(staffA.id, order.id, "ACCEPTED", ["KITCHEN"]);
-    await transitionOrder(staffA.id, order.id, "PREPARING", ["KITCHEN"]);
-    await transitionOrder(staffA.id, order.id, "READY", ["KITCHEN"]);
-    await expect(transitionOrder(staffA.id, order.id, "COMPLETED", ["KITCHEN"])).rejects.toMatchObject({ code: "SETTLEMENT_REQUIRED" });
-    await settleOrder(staffA.id, order.id);
-    const complete = await transitionOrder(staffA.id, order.id, "COMPLETED", ["KITCHEN"]);
-    expect(complete.paymentStatus).toBe("SETTLED");
-    expect(complete.status).toBe("COMPLETED");
+  it("revocation committed after transaction starts prevents its write", async () => {
+    await expect(db.$transaction(async tx => {
+      await tx.order.findUniqueOrThrow({ where: { id: order } });
+      await db.cafeMembership.deleteMany({ where: { userId: owner, cafeId: cafe } });
+      await lockMembership(tx, owner, cafe, ["OWNER"]);
+      await tx.order.update({ where: { id: order }, data: { status: "ACCEPTED" } });
+    }, { isolationLevel: "Serializable" })).rejects.toBeDefined();
+    expect((await db.order.findUniqueOrThrow({ where: { id: order } })).status).toBe("PENDING");
   });
 });

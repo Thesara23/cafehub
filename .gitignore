@@ -9,3 +9,6 @@ work/npm-cache/
 work/
 mobile/.expo/
 mobile/dist/
+outputs/*.zip
+
+next-env.d.ts

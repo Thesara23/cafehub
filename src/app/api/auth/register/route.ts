@@ -1,7 +1,25 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import bcrypt from "bcryptjs";
-import { prisma } from "@/lib/prisma";
-import { createSession } from "@/lib/auth";
-const schema=z.object({name:z.string().trim().min(1).max(100),email:z.email().transform(v=>v.toLowerCase()),password:z.string().min(10).max(200)});
-export async function POST(req:Request){const parsed=schema.safeParse(await req.json().catch(()=>null));if(!parsed.success)return NextResponse.json({error:"Enter your name, a valid email, and a password of at least 10 characters."},{status:400});try{const user=await prisma.user.create({data:{...parsed.data,passwordHash:await bcrypt.hash(parsed.data.password,12)}});await createSession(user.id);return NextResponse.json({id:user.id,name:user.name},{status:201})}catch(e){if(typeof e==="object"&&e&&"code" in e&&e.code==="P2002")return NextResponse.json({error:"An account already uses this email."},{status:409});throw e}}
+import { AuthRequestError, limitAuth, readAuthBody } from "@/lib/auth-request";
+import { IdentityError, identityService } from "@/lib/identity/service";
+
+const schema = z.object({
+  name: z.string().trim().min(1).max(100),
+  email: z.email().trim().max(254).transform(value => value.toLowerCase()),
+  password: z.string().min(12).max(128),
+});
+
+export async function POST(request: Request) {
+  try {
+    const body = await readAuthBody(request);
+    await limitAuth(request, typeof body?.email === "string" ? body.email.slice(0, 254) : "invalid");
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return NextResponse.json({ error: "Unable to create account. Check the submitted details." }, { status: 400 });
+    await identityService.register(parsed.data);
+    return NextResponse.json({ message: "If registration can be completed, check your email for next steps." }, { status: 202 });
+  } catch (error) {
+    if (error instanceof AuthRequestError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof IdentityError && error.code === "WEAK_PASSWORD") return NextResponse.json({ error: "Password must be 12 to 128 characters." }, { status: 400 });
+    throw error;
+  }
+}

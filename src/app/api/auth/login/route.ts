@@ -1,29 +1,28 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import bcrypt from "bcryptjs";
-import { prisma } from "@/lib/prisma";
-import { createSession, signSession } from "@/lib/auth";
+import { createSession, createSessionToken } from "@/lib/auth";
+import { AuthRequestError, limitAuth, readAuthBody } from "@/lib/auth-request";
+import { identityService } from "@/lib/identity/service";
 
-const schema = z.object({
-  email: z.email().transform(v => v.toLowerCase()),
-  password: z.string().min(1).max(200),
-  client: z.literal("mobile").optional(),
-});
+const schema = z.object({ email: z.email().trim().max(254).transform(value => value.toLowerCase()), password: z.string().min(1).max(128), client: z.literal("mobile").optional() });
 
 export async function POST(request: Request) {
-  const parsed = schema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Enter a valid email and password." }, { status: 400 });
-  const { email, password, client } = parsed.data;
-  const user = await prisma.user.findUnique({ where: { email } });
-  if (!user || !await bcrypt.compare(password, user.passwordHash)) {
-    return NextResponse.json({ error: "Email or password is incorrect." }, { status: 401 });
+  try {
+    const body = await readAuthBody(request);
+    await limitAuth(request, typeof body?.email === "string" ? body.email.slice(0, 254) : "invalid");
+    const parsed = schema.safeParse(body);
+    if (!parsed.success) return NextResponse.json({ error: "Unable to authenticate." }, { status: 400 });
+    const { email, password, client } = parsed.data;
+    const profile = await identityService.login(email, password);
+    if (!profile) return NextResponse.json({ error: "Unable to authenticate." }, { status: 401 });
+    if (client === "mobile") {
+      const token = await createSessionToken(profile.id);
+      return NextResponse.json({ id: profile.id, name: profile.name, token }, { headers: { "Cache-Control": "no-store" } });
+    }
+    await createSession(profile.id);
+    return NextResponse.json({ id: profile.id, name: profile.name }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    if (error instanceof AuthRequestError) return NextResponse.json({ error: error.message }, { status: error.status });
+    throw error;
   }
-  const profile = { id: user.id, name: user.name };
-  if (client === "mobile") {
-    return NextResponse.json({ ...profile, token: await signSession(user.id) }, {
-      headers: { "Cache-Control": "no-store" },
-    });
-  }
-  await createSession(user.id);
-  return NextResponse.json(profile);
 }
