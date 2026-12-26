@@ -19,6 +19,10 @@ Orders owns creation and transitions. Prices use integer currency units and immu
 
 The longer product scope includes favorites, reviews, maps, recommendations, dine-in tables and waiter workflows, QR ordering, payments and refunds, delivery, promotions, reservations, events, analytics, social posts/media/follows/comments/saves/sharing, messaging, notifications, privacy and moderation. Deliver these as complete later workflows with their own release gates.
 
+## Phase 2B identity extras
+
+Phase 2B adds Google sign-in on web, password-confirmed account linking, TOTP and recovery codes, account deletion confirmation, a rate-limited own-data export, and email/marketing preference controls. Mobile shares the login and TOTP API; Google mobile sign-in remains deferred to mobile platform work. Profile visibility and social privacy controls remain deferred to Phase 5, when social profiles and feed features exist. No production email sender or Google credentials are configured in this repository yet. Password sign-in remains always available; Google is optional because reachability depends on the user's network.
+
 ## Out of scope for the pickup release
 
 Online payments until market/provider decisions; delivery until fulfillment/pricing decisions; dine-in and social features until their full workflows and controls are defined. Loyalty, split bills, gift cards, AR and advanced personalization remain optional. No original music or audio is needed for this planning step.

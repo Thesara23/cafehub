@@ -62,15 +62,92 @@ model User {
   emailVerifiedAt         DateTime?
   platformRole            PlatformRole             @default(USER)
   sessionVersion          Int                      @default(0)
-  passwordHash            String
+  passwordHash            String?
+  emailNotificationsEnabled Boolean                 @default(true)
+  marketingEnabled         Boolean                 @default(false)
+  totpSecretEncrypted      String?
+  twoFactorEnabledAt       DateTime?
+  lastTotpCounter          Int?
+  lastDataExportAt         DateTime?
   cafeMemberships         CafeMembership[]
   platformGrants          PlatformGrant[]
   sessions                AuthSession[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
+  googleIdentity          GoogleIdentity?
+  oauthTransactions       OAuthTransaction[]
+  pendingTwoFactor        PendingTwoFactorChallenge[]
+  twoFactorRecoveryCodes  TwoFactorRecoveryCode[]
+  accountDeletionTokens   AccountDeletionToken[]
   orders                  Order[]
   events                  OrderEvent[]
   createdAt               DateTime                 @default(now())
+}
+
+enum OAuthPurpose {
+  SIGN_IN
+  LINK
+}
+
+model GoogleIdentity {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  subject   String   @unique
+  email     String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email])
+}
+
+model OAuthTransaction {
+  id                   String       @id @default(cuid())
+  stateHash            String       @unique
+  nonceHash            String
+  codeVerifierEncrypted String
+  purpose              OAuthPurpose
+  userId               String?
+  expiresAt            DateTime
+  createdAt            DateTime     @default(now())
+  user                 User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([userId, purpose])
+}
+
+model PendingTwoFactorChallenge {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model TwoFactorRecoveryCode {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String    @unique
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, usedAt])
+}
+
+model AccountDeletionToken {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }
 
 model Cafe {

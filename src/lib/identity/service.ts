@@ -8,7 +8,7 @@ const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export class IdentityError extends Error {
-  constructor(public readonly code: "WEAK_PASSWORD" | "INVALID_CREDENTIALS" | "SESSION_CHANGED") {
+  constructor(public readonly code: "WEAK_PASSWORD" | "INVALID_CREDENTIALS" | "SESSION_CHANGED" | "DUPLICATE_EMAIL") {
     super(code);
   }
 }
@@ -35,7 +35,7 @@ export function createIdentityService(options: {
       try {
         user = await repository.createUser({ name: input.name.trim(), email, passwordHash });
       } catch (error) {
-        if (uniqueConstraint(error)) return;
+        if (uniqueConstraint(error)) throw new IdentityError("DUPLICATE_EMAIL");
         throw error;
       }
       const token = newOpaqueToken();
@@ -48,7 +48,7 @@ export function createIdentityService(options: {
       const email = emailInput.trim().toLowerCase();
       const user = await repository.findUserByEmail(email);
       const verified = await verifyPassword(password, user?.passwordHash ?? null);
-      if (!user || !verified) return null;
+      if (!user?.passwordHash || !verified) return null;
       if (user.passwordHash.startsWith("$2")) {
         const passwordHash = await hashPassword(password);
         await repository.upgradePasswordHash(user.id, user.passwordHash, passwordHash);
@@ -74,10 +74,11 @@ export function createIdentityService(options: {
       await repository.revokeAllSessions(userId, now());
     },
 
-    async requestPasswordReset(emailInput: string) {
+    async requestPasswordReset(emailInput: string, allowed = true) {
       const email = emailInput.trim().toLowerCase();
       // Equalize the expensive password work for known and unknown addresses.
       await hashPassword(randomBytes(24).toString("base64url"));
+      if (!allowed) return;
       const user = await repository.findUserByEmail(email);
       if (!user) return;
       const token = newOpaqueToken();
@@ -110,7 +111,7 @@ export function createIdentityService(options: {
     async changePassword(userId: string, currentPassword: string, newPassword: string) {
       if (!isStrongPassword(newPassword)) throw new IdentityError("WEAK_PASSWORD");
       const user = await repository.findUserById(userId);
-      if (!user || !await verifyPassword(currentPassword, user.passwordHash)) throw new IdentityError("INVALID_CREDENTIALS");
+      if (!user?.passwordHash || !await verifyPassword(currentPassword, user.passwordHash)) throw new IdentityError("INVALID_CREDENTIALS");
       const passwordHash = await hashPassword(newPassword);
       const token = newOpaqueToken();
       const updated = await repository.changePasswordAndRotateSession({

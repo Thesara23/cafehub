@@ -90,6 +90,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; border-top: 1
 .field input:not([type=checkbox]), .field select, .field textarea, .orderrow input:not([type=checkbox]), .orderrow select, form.sectionhead input { min-width: 0; max-width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 7px; background: var(--paper); }
 .notice { padding: 10px 12px; border-radius: 8px; background: #e9efe5; color: var(--green); }
 .notice.error { background: #faece5; color: #863f23; }
+.notice.neutral { background: var(--paper); color: var(--ink); border: 1px solid var(--line); }
 
 .discover-head { max-width: 720px; margin-bottom: 28px; }
 .discover-head p { color: var(--muted); }

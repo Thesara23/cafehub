@@ -12,6 +12,8 @@
     "db:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
+    "mail:clear": "tsx scripts/mail-clear.ts",
+    "mail:tail": "tsx scripts/mail-tail.ts",
     "typecheck": "tsc --noEmit",
     "test:integration": "node scripts/test-integration.mjs"
   },

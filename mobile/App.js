@@ -51,6 +51,8 @@ function CafeHub() {
   const [orders, setOrders] = useState([]);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [pendingToken, setPendingToken] = useState("");
+  const [twoFactorCode, setTwoFactorCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const locked = useRef(false);
@@ -151,9 +153,26 @@ function CafeHub() {
   function signIn() {
     void run(async () => {
       const result = await request("/api/auth/login", { method: "POST", body: { email: email.trim(), password, client: "mobile" } });
+      if (result.twoFactorRequired) {
+        setPendingToken(result.pendingToken);
+        setPassword("");
+        setError("Enter an authenticator or recovery code to finish signing in.");
+        return;
+      }
       await SecureStore.setItemAsync(sessionKey, JSON.stringify(result));
       setSession(result);
       setPassword("");
+      setTab(menu ? "Discover" : "Orders");
+    });
+  }
+
+  function verifyTwoFactor() {
+    void run(async () => {
+      const result = await request("/api/auth/two-factor/verify", { method: "POST", body: { pendingToken, code: twoFactorCode, client: "mobile" } });
+      await SecureStore.setItemAsync(sessionKey, JSON.stringify(result));
+      setSession(result);
+      setPendingToken("");
+      setTwoFactorCode("");
       setTab(menu ? "Discover" : "Orders");
     });
   }
@@ -268,9 +287,16 @@ function CafeHub() {
               setSession(null); setOrders([]); setLines({}); setQuote(null); setMenu(null);
             })} />
           </> : <>
-            <TextInput accessibilityLabel="Email" placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" inputMode="email" autoComplete="email" style={styles.input} />
-            <TextInput accessibilityLabel="Password" placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" style={styles.input} />
-            <Action label="Sign in" disabled={busy || !email || !password} onPress={signIn} />
+            {pendingToken ? <>
+              <Text style={styles.muted}>Use an authenticator code or one recovery code.</Text>
+              <TextInput accessibilityLabel="Authenticator or recovery code" placeholder="Authenticator or recovery code" value={twoFactorCode} onChangeText={setTwoFactorCode} autoCapitalize="characters" autoComplete="one-time-code" style={styles.input} />
+              <Action label="Verify and sign in" disabled={busy || !twoFactorCode} onPress={verifyTwoFactor} />
+              <Action label="Back to password" outline disabled={busy} onPress={() => { setPendingToken(""); setTwoFactorCode(""); setError(""); }} />
+            </> : <>
+              <TextInput accessibilityLabel="Email" placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" inputMode="email" autoComplete="email" style={styles.input} />
+              <TextInput accessibilityLabel="Password" placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" style={styles.input} />
+              <Action label="Sign in" disabled={busy || !email || !password} onPress={signIn} />
+            </>}
           </>}
         </>}
         {busy && <ActivityIndicator color={palette.accent} accessibilityLabel="Loading" />}

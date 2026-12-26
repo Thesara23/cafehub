@@ -19,6 +19,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ message: "If registration can be completed, check your email for next steps." }, { status: 202 });
   } catch (error) {
     if (error instanceof AuthRequestError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof IdentityError && error.code === "DUPLICATE_EMAIL") return NextResponse.json({ error: "Unable to create an account with those details. Try signing in or resetting your password." }, { status: 409, headers: { "Cache-Control": "no-store" } });
     if (error instanceof IdentityError && error.code === "WEAK_PASSWORD") return NextResponse.json({ error: "Password must be 12 to 128 characters." }, { status: 400 });
     throw error;
   }

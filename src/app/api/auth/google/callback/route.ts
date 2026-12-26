@@ -1,0 +1,30 @@
+import { NextResponse } from "next/server";
+import { createSession, currentUser, setPendingTwoFactorCookie } from "@/lib/auth";
+import { AuthRequestError, limitAuth } from "@/lib/auth-request";
+import { identityExtrasService } from "@/lib/identity/extras-service";
+import { GoogleOAuthError, googleOAuthService } from "@/lib/identity/google-oauth";
+
+export async function GET(request: Request) {
+  const url = new URL(request.url);
+  try {
+    await limitAuth(request, "google-oauth-callback", false);
+    if (url.searchParams.get("error") === "access_denied") return NextResponse.redirect(new URL("/login?google=cancelled", request.url), 303);
+    const code = url.searchParams.get("code"), state = url.searchParams.get("state");
+    if (!code || !state) throw new GoogleOAuthError("INVALID_STATE");
+    const actor = await currentUser(request);
+    const result = await googleOAuthService.complete(code, state, actor?.id);
+    if (result.purpose === "SIGN_IN") {
+      const pendingToken = await identityExtrasService.createLoginChallengeIfRequired(result.user.id);
+      if (pendingToken) {
+        await setPendingTwoFactorCookie(pendingToken);
+        return NextResponse.redirect(new URL("/login?twoFactor=required", request.url), 303);
+      }
+      await createSession(result.user.id);
+    }
+    return NextResponse.redirect(new URL("/account", request.url), 303);
+  } catch (error) {
+    if (error instanceof AuthRequestError) return NextResponse.redirect(new URL("/login?google=try-later", request.url), 303);
+    const code = error instanceof GoogleOAuthError ? error.code.toLowerCase().replaceAll("_", "-") : "unavailable";
+    return NextResponse.redirect(new URL(`/login?google=${encodeURIComponent(code)}`, request.url), 303);
+  }
+}

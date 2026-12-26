@@ -11,6 +11,8 @@ See the [feature inventory](CAFEHUB-STATUS.md), [mobile setup](mobile/README.md)
 3. Create an empty local development database named `cafehub_dev` (or `cafehub_dev_<suffix>`) and use that name in `DATABASE_URL`. If your database already has tables or records, stop and back it up before applying the baseline migration.
 4. Run `npm ci`, `npm run db:migrate`, `npm run db:seed`, then `npm run dev`.
 5. Open `http://localhost:3000`.
+6. Set `CAFEHUB_IDENTITY_ENCRYPTION_KEY` to a private base64 encoding of 32 random bytes before enabling two-factor authentication. Keep the key stable across restarts and deployments.
+7. Google web sign-in is optional. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` privately to enable it. Without valid values, the sign-in button stays disabled.
 
 The seed creates development accounts only. It reads `CAFEHUB_SEED_PASSWORD` from `.env`, hashes it, and does not replace existing account passwords on repeat runs. Never use development accounts or secrets in production.
 
@@ -30,6 +32,7 @@ Additional seeded fixtures cover Blue Door Coffee ownership, kitchen access, and
 - Owner profile, amenity, category, item, price, availability, and modifier-group editing.
 - Café-scoped owner/kitchen queue, fulfillment transitions, payment-at-pickup settlement, and settlement-gated completion.
 - Platform `ADMIN` café verification, with audit events for verification and revocation. Café access is separately assigned through exact-café `OWNER`, `MANAGER`, `KITCHEN`, and `WAITER` memberships.
+- Phase 2B identity extras: web Google OAuth with explicit account linking, TOTP with one-use recovery codes, mobile and web second-step login, account deletion confirmation, own-data export, and email/marketing preferences.
 - Argon2id password hashes, SHA-256-hashed opaque server-side sessions and one-use reset/verification tokens; password changes revoke other sessions.
 - Order snapshots, a unique per-customer idempotency key, expected-state status updates, and actor/time order events.
 

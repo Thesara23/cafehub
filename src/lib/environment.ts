@@ -1,5 +1,26 @@
 import { createHash } from "node:crypto";
 const exampleMarker = /replace|example|placeholder|your[_ -]|set-a-unique/i;
+export type GoogleIdTokenVerifyMode = "tokeninfo" | "jwks";
+type GoogleIdTokenVerifyEnvironment = Record<string, string | undefined>;
+export function googleIdTokenVerifyMode(env: GoogleIdTokenVerifyEnvironment = process.env): GoogleIdTokenVerifyMode {
+  const configured = env.GOOGLE_ID_TOKEN_VERIFY_MODE;
+  const mode = configured === undefined ? "tokeninfo" : configured.trim();
+  if (mode !== "tokeninfo" && mode !== "jwks") {
+    throw new Error("GOOGLE_ID_TOKEN_VERIFY_MODE must be either tokeninfo or jwks.");
+  }
+  return mode;
+}
+export function assertGoogleIdTokenVerifyMode(env: GoogleIdTokenVerifyEnvironment = process.env): GoogleIdTokenVerifyMode {
+  return googleIdTokenVerifyMode(env);
+}
+export type EmailSenderEnvironment = Record<string, string | undefined>;
+export function assertEmailSenderMode(env: EmailSenderEnvironment = process.env) {
+  const mode = env.EMAIL_SENDER_MODE;
+  if (mode === undefined) return undefined;
+  if (mode !== "outbox") throw new Error("EMAIL_SENDER_MODE must be unset or outbox.");
+  if (env.NODE_ENV === "production") throw new Error("EMAIL_SENDER_MODE=outbox is development-only.");
+  return mode;
+}
 export function assertProductionEmailSender() {
   if (process.env.NODE_ENV === "production") {
     throw new Error("Production cannot start until a production EmailSender is implemented and configured.");

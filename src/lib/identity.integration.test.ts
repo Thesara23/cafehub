@@ -61,17 +61,17 @@ beforeEach(async () => {
 afterAll(() => db.$disconnect());
 
 describe("Phase 2A identity", () => {
-  it("registers with Argon2id, returns no credentials, and hides duplicate email", async () => {
+  it("registers with Argon2id, returns no credentials, and reports a generic duplicate error", async () => {
     const account = email();
     const body = { name: "CafeHub User", email: account, password: strongPassword };
     const first = await register(request("/api/auth/register", body));
     const duplicate = await register(request("/api/auth/register", body));
     expect(first.status).toBe(202);
-    expect(duplicate.status).toBe(first.status);
+    expect(duplicate.status).toBe(409);
     const firstBody = await first.json();
-    expect(await duplicate.json()).toEqual(firstBody);
+    expect(await duplicate.json()).toEqual({ error: "Unable to create an account with those details. Try signing in or resetting your password." });
     const stored = await db.user.findUniqueOrThrow({ where: { email: account } });
-    expect(stored.passwordHash.startsWith("$argon2id$")).toBe(true);
+    expect(stored.passwordHash?.startsWith("$argon2id$")).toBe(true);
     expect(stored.passwordHash).not.toContain(strongPassword);
     expect(stored.emailVerifiedAt).toBeNull();
     expect(outbox.filter(item => item.kind === "verify")).toHaveLength(1);
@@ -86,8 +86,9 @@ describe("Phase 2A identity", () => {
     const account = email();
     const first = await register(request("/register", { name: "Case User", email: account, password: strongPassword }));
     const duplicate = await register(request("/register", { name: "Case User", email: account.toUpperCase(), password: strongPassword }));
-    expect(duplicate.status).toBe(first.status);
-    expect(await duplicate.json()).toEqual(await first.json());
+    expect(first.status).toBe(202);
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toEqual({ error: "Unable to create an account with those details. Try signing in or resetting your password." });
     expect(await db.user.count({ where: { email: account.toLowerCase() } })).toBe(1);
   });
 
@@ -149,7 +150,7 @@ describe("Phase 2A identity", () => {
     await db.user.create({ data: { name: "Legacy User", email: account, passwordHash } });
     const response = await login(request("/login", { email: account, password: strongPassword }));
     expect(response.status).toBe(200);
-    expect((await db.user.findUniqueOrThrow({ where: { email: account } })).passwordHash.startsWith("$argon2id$")).toBe(true);
+    expect((await db.user.findUniqueOrThrow({ where: { email: account } })).passwordHash?.startsWith("$argon2id$")).toBe(true);
   });
 
   it("returns generic reset request responses and resets with a single-use token", async () => {
@@ -162,7 +163,7 @@ describe("Phase 2A identity", () => {
     const missingStart = performance.now();
     const missing = await resetRequest(request("/reset-request", { email: email() }));
     const missingMs = performance.now() - missingStart;
-    expect(known.status).toBe(202);
+    expect(known.status).toBe(200);
     const knownBody = await known.json();
     expect(knownBody).toEqual(await missing.json());
     expect(knownMs).toBeGreaterThan(20);
@@ -258,7 +259,7 @@ describe("Phase 2A identity", () => {
     expect((await login(request("/login", { email: account, password: strongPassword }))).status).toBe(429);
     await db.authRateLimit.deleteMany();
     await primeAccountLimit(account);
-    expect((await resetRequest(request("/reset-request", { email: account }))).status).toBe(429);
+    expect((await resetRequest(request("/reset-request", { email: account }))).status).toBe(200);
     await db.authRateLimit.deleteMany();
     const resetToken = "A".repeat(43);
     await primeAccountLimit(resetToken);

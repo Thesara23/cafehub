@@ -65,4 +65,4 @@ npx.cmd prisma migrate status
 npm.cmd run test:integration
 ```
 
-Expected: typecheck/lint/build succeed, 12 unit tests pass, development migrations are up to date, and 43 integration tests pass with zero failures or skips. Review git status and ignored files before staging; see CONFIG_CLEANUP.md for the candidate inventory. No commit is made by this checklist.
+Expected: typecheck/lint/build succeed, 14 unit tests pass, development migrations are up to date, and 47 integration tests pass with zero failures or skips. Review git status and ignored files before staging; see CONFIG_CLEANUP.md for the candidate inventory. No commit is made by this checklist.

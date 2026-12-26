@@ -88,15 +88,19 @@ P0 = security/data-loss risk; P1 = broken core flow/release blocker; P2 = mainta
 | ISS-057 | testing | `vitest.integration.config.ts:2`; `tsconfig.json` | The extensionless environment import is unsupported by Vite's native config loader and triggers its compatibility notice. | P3 | VERIFIED | Use the explicit `.ts` import and enable TypeScript's import-path option under `noEmit`. | Config cleanup | `npm run test:integration` passes without the Vite config notice; typecheck and build pass. |
 | ISS-058 | testing | `scripts/test-integration.mjs` | Prisma output and Vitest diagnostics appeared joined in terminal capture, making successful client generation harder to distinguish from test warnings. | P3 | VERIFIED | Preserve sequential Prisma/Vitest execution and confirm output after removing config diagnostics. | Config cleanup | Final `npm run test:integration` output is line-separated; no Prisma/Vite line merge reproduced. |
 
+| ISS-059 | data-integrity | `prisma/schema.prisma:61`; `src/lib/identity/service.ts:32-38`; `src/app/api/auth/register/route.ts:19-23` | Browser registration appeared to accept a case duplicate because the service swallowed the unique violation and the route always returned 202. HTTP reproduction found one account, not two. The ordinary PostgreSQL email index also allowed case duplicates through non-service writers. | P0 | VERIFIED | Preserve service normalization, return the owner-approved generic 409, and add an append-only lower(email) unique index with a collision preflight. | Phase 2A defect diagnosis | Before fix: 202/202 and one database account. After fix: HTTP 202/409; typecheck/lint/build passed; 14 unit and 47 integration tests passed with zero skips. |
+| ISS-060 | security | `src/app/api/auth/password-reset/request/route.ts` (pre-fix lines 15-18); `src/app/forgot-password/page.tsx` (pre-fix lines 13-17) | The reset route returned the shared account throttle's 429 while another address received 202. The page chose error or success colors from response.ok, exposing account activity via status, style and timing. | P0 | VERIFIED | Return identical 200 status/body/headers for admitted and throttled requests, retain equal password work, suppress delivery while limited, and render one neutral notice. | Phase 2A defect diagnosis | Reproduced 429/202 with identical message but 20ms/244ms timing. After fix: 200/200, identical live response headers/body; typecheck/lint/build passed; 14 unit and 47 integration tests passed with zero skips. |
+| ISS-061 | UX | `src/lib/auth-request.ts:24-35`; `src/app/api/auth/login/route.ts:24-28`; `src/app/login/page.tsx` | Login throttling worked on the real HTTP route, but the limiter omitted Retry-After and the page offered no retry time. The reported missing server limiter was not reproduced. | P2 | VERIFIED | Keep PostgreSQL normalized-account and trusted-network buckets; add Retry-After and a clear retry-time message on the existing login page. | Phase 2A defect diagnosis | Before fix: first three login failures 401 then all remaining 429 after two registrations consumed the shared account quota. No P1 server rate-limit gap was confirmed. New sixth-login route test and retry-message unit test passed; live HTTP includes Retry-After. |
+
 ## Counts
 
 | Severity | Count |
 | --- | --- |
-| P0 | 7 |
+| P0 | 9 |
 | P1 | 24 |
-| P2 | 22 |
+| P2 | 23 |
 | P3 | 5 |
-| Total | 58 |
+| Total | 61 |
 
 Audit findings are tracked individually above. Stage A and the Phase 2A identity items cited as VERIFIED have recorded evidence; OPEN findings remain outstanding and must be resolved by their scoped release gates.
 

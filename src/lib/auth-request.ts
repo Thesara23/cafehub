@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { identityRepository } from "@/lib/identity/repository";
 export class AuthRequestError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public retryAfter?: number) { super(message); }
 }
 export async function readAuthBody(request: Request) {
   const limit = 4096;
@@ -21,16 +21,17 @@ export async function readAuthBody(request: Request) {
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
   catch { throw new AuthRequestError(400, "Invalid authentication request."); }
 }
-export async function limitAuth(request: Request, account: string) {
+export async function limitAuth(request: Request, account: string, accountScoped = true) {
   // Forwarded headers are trusted only behind an explicitly configured sanitizing proxy.
   const ip = process.env.CAFEHUB_TRUST_PROXY === "true"
     ? request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "unknown"
     : "untrusted-direct";
   const windowStart = new Date(Math.floor(Date.now() / 900000) * 900000);
-  const keys = [`ip:${ip}`, `account:${account.trim().toLowerCase()}`].map(value =>
+  const keys = [`ip:${ip}`, ...(accountScoped ? [`account:${account.trim().toLowerCase()}`] : [])].map(value =>
     createHash("sha256").update(value).digest("hex"));
   const counts = await identityRepository.incrementAuthRateLimit(keys, windowStart);
-  if (counts.some((value, i) => value.count > (i === 0 ? 50 : 5))) {
-    throw new AuthRequestError(429, "Unable to authenticate. Try again later.");
+  if (counts.some((value, i) => value.count > (accountScoped && i === 1 ? 5 : 50))) {
+    const retryAfter = Math.max(1, Math.ceil((windowStart.getTime() + 900000 - Date.now()) / 1000));
+    throw new AuthRequestError(429, "Unable to authenticate. Try again later.", retryAfter);
   }
 }

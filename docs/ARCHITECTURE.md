@@ -49,6 +49,14 @@ Waiter access remains reserved for a later dine-in workflow. A waiter membership
 
 The server depends on an `EmailSender` interface. Development prints recipient and the email link with the token replaced by `[REDACTED:<last-six>]`. Tests use an injected sender. No production provider exists; the production server refuses to start until a production sender is implemented and configured. Provider, sender domain, and delivery policy are deployment decisions for a later change.
 
+## Phase 2B identity data
+
+- Google provider subjects live in `GoogleIdentity`; account linking is explicit and requires password re-entry. OAuth state and nonce hashes, plus an encrypted PKCE verifier, live in short-lived `OAuthTransaction` rows.
+- TOTP secrets use AES-256-GCM with `CAFEHUB_IDENTITY_ENCRYPTION_KEY`. Recovery codes and short-lived pending challenges are stored only as SHA-256 hashes. TOTP counters update atomically to reject replay.
+- Account deletion preserves business order snapshots, redacts user-authored notes and audit details, removes linked identity and recovery records, and revokes sessions. An owner cannot delete while they are sole owner of a published and verified café.
+- Data exports select only the requesting account's own data and omit authentication material and staff notes. A database timestamp enforces a 24-hour limit.
+- `emailNotificationsEnabled` and `marketingEnabled` are the only preference fields. Profile visibility and social privacy controls wait for Phase 5.
+
 ## Data ownership
 
 - PostgreSQL owns accounts, memberships, sessions, tokens, cafés, menus, orders, snapshots, state events, and admin audit records.
