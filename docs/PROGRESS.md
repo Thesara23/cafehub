@@ -23,3 +23,4 @@ Statuses require recorded gate evidence. Earlier numeric labels incorrectly call
 
 - [x] **Owner account and profile section — DONE.** Profile and owner setup code passed its automated gate in `VERIFICATION_PROFILE.md`. The owner-provided existing account was repaired as platform `ADMIN`; café memberships were not changed. Phase 3 has not started.
 - [x] **Signup role approval and control panel — DONE.** `VERIFICATION_CONTROL_PANEL.md` records all six gate checks passed, 30 unit tests passed, and 158 integration tests passed with 0 skipped. Phase 3 has not started.
+- [x] **Access matrix and role enforcement — DONE.** `ACCESS_MATRIX.md` and `DECISIONS/ADR-0013-role-access-matrix.md`; typecheck, lint, build, 40 unit tests, 179 integration tests (0 skipped), and `cafehub_dev` migration status all passed. Phase 3 has not started.

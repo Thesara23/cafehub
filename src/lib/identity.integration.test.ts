@@ -32,7 +32,7 @@ import { GET as getOrder, PATCH as patchOrder } from "../app/api/orders/[id]/rou
 import { createSessionToken, currentUser } from "./auth";
 import { hashOpaqueToken } from "./identity/crypto";
 import { POST as createOwnerCafe } from "../app/api/owner/cafes/route";
-import { GET as getCart } from "../app/api/orders/route";
+import { GET as getCart, POST as postOrders } from "../app/api/orders/route";
 
 const db = new PrismaClient();
 const request = (path: string, body?: unknown, headers: Record<string, string> = {}, method?: string) => new Request("http://localhost" + path, {
@@ -95,6 +95,18 @@ describe("Phase 2A identity", () => {
     const blocked = await getCart(request("/api/orders", undefined, auth(rotatedToken), "GET"));
     expect(blocked.status).toBe(403);
     expect(await blocked.json()).toMatchObject({ code: "APPROVAL_PENDING" });
+  });
+
+  it("requires an approved CUSTOMER application for cart and checkout", async () => {
+    const user = await createFixtureUser("Approved account without application");
+    const token = await createSessionToken(user.id);
+    const cart = await getCart(request("/api/orders", undefined, auth(token), "GET"));
+    expect(cart.status).toBe(403);
+    expect(await cart.json()).toMatchObject({ code: "REQUESTED_ROLE_REQUIRED" });
+
+    const checkout = await postOrders(request("/api/orders", { action: "create", cartRevision: 1, quoteHash: "0".repeat(64) }, auth(token), "POST"));
+    expect(checkout.status).toBe(403);
+    expect(await checkout.json()).toMatchObject({ code: "REQUESTED_ROLE_REQUIRED" });
   });
 
   it("registers with Argon2id, returns no credentials, and reports a generic duplicate error", async () => {
@@ -309,6 +321,7 @@ describe("Phase 2A role and café isolation", () => {
     const cafeB = await db.cafe.create({ data: { slug: randomUUID(), name: "B", city: "Test", address: "B" } });
     const owner = await createFixtureUser("Owner A");
     const customer = await createFixtureUser("Order customer");
+    await db.accountApplication.create({ data: { userId: customer.id, requestedRole: "CUSTOMER", status: "APPROVED" } });
     await db.cafeMembership.create({ data: { userId: owner.id, cafeId: cafeA.id, role: Role.OWNER } });
     const ownerToken = await createSessionToken(owner.id);
     const customerToken = await createSessionToken(customer.id);
@@ -327,6 +340,7 @@ describe("Phase 2A role and café isolation", () => {
     const waiter = await createFixtureUser("Waiter A");
     const manager = await createFixtureUser("Manager A");
     const customer = await createFixtureUser("Customer");
+    await db.accountApplication.create({ data: { userId: customer.id, requestedRole: "CUSTOMER", status: "APPROVED" } });
     await db.cafeMembership.createMany({ data: [
       { userId: kitchen.id, cafeId: cafeA.id, role: Role.KITCHEN },
       { userId: waiter.id, cafeId: cafeA.id, role: Role.WAITER },
@@ -346,12 +360,16 @@ describe("Phase 2A role and café isolation", () => {
     expect((await getOrder(request(`/orders/${ownOrder.id}`, undefined, auth(waiterToken)), routeParams(ownOrder.id))).status).toBe(403);
     expect((await getOrder(request(`/orders/${otherOrder.id}`, undefined, auth(waiterToken)), routeParams(otherOrder.id))).status).toBe(404);
     expect((await patchOrder(request(`/orders/${otherOrder.id}`, { action: "transition", status: "ACCEPTED" }, auth(waiterToken), "PATCH"), routeParams(otherOrder.id))).status).toBe(404);
+    expect((await patchOrder(request(`/orders/${ownOrder.id}`, { action: "transition", status: "ACCEPTED", expectedStatus: "PENDING" }, auth(waiterToken), "PATCH"), routeParams(ownOrder.id))).status).toBe(403);
     expect((await staffOrders(request("/staff", undefined, auth(kitchenToken)))).status).toBe(200);
     expect((await staffOrders(request("/staff", undefined, auth(waiterToken)))).status).toBe(403);
     expect((await manageCafe(request("/manage", { action: "newCategory", name: "Kitchen blocked" }, auth(kitchenToken)), routeParams(cafeA.id))).status).toBe(403);
     expect((await manageCafe(request("/manage", { action: "newCategory", name: "Waiter blocked" }, auth(waiterToken)), routeParams(cafeA.id))).status).toBe(403);
 
-    expect((await manageCafe(request("/manage", { action: "newCategory", name: "Manager menu" }, auth(managerToken)), routeParams(cafeA.id))).status).toBe(201);
+    expect((await manageCafe(request("/manage", { action: "profile", description: "Manager change", address: "1 Main Street", city: "Test", quiet: "UNKNOWN", wifi: "UNKNOWN", outdoorSeating: "UNKNOWN", accessible: "UNKNOWN" }, auth(managerToken)), routeParams(cafeA.id))).status).toBe(403);
+    expect((await manageCafe(request("/manage", { action: "newCategory", name: "Manager menu" }, auth(managerToken)), routeParams(cafeA.id))).status).toBe(403);
+    expect((await manageCafe(request("/manage", { action: "pickupSettings", timezone: "UTC", pickupEnabled: true }, auth(managerToken)), routeParams(cafeA.id))).status).toBe(403);
+    expect((await manageCafe(request("/manage", { action: "daySchedule", dayOfWeek: 1, closed: false, openMinute: 540, closeMinute: 1020 }, auth(managerToken)), routeParams(cafeA.id))).status).toBe(403);
     expect((await staffOrders(request("/staff", undefined, auth(managerToken)))).status).toBe(200);
     const managerPatch = request(`/orders/${ownOrder.id}`, { action: "transition", status: "ACCEPTED", expectedStatus: "PENDING" }, auth(managerToken), "PATCH");
     expect((await patchOrder(managerPatch, routeParams(ownOrder.id))).status).toBe(200);

@@ -293,6 +293,7 @@ model CafeMembership {
   userId String
   cafeId String
   role   Role
+  joinedAt DateTime @default(now())
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
   cafe   Cafe   @relation(fields: [cafeId], references: [id], onDelete: Cascade)
 

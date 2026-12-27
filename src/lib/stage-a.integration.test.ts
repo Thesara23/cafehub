@@ -63,7 +63,7 @@ describe("Stage A auth and transport", () => {
     if (["OWNER", "KITCHEN", "WAITER", "MANAGER"].includes(role)) await db.cafeMembership.create({ data: { userId: user.id, cafeId: cafe.id, role: role as "OWNER" | "KITCHEN" | "WAITER" | "MANAGER" } });
     const token = await createSessionToken(user.id), params = { params: Promise.resolve({ id: cafe.id }) };
     for (const headers of ([{ authorization: "Bearer " + token }, { cookie: "cafehub_session=" + token }] as Record<string, string>[])) {
-      expect((await manage(request("/manage", { action: "newCategory", name: "Test" }, headers), params)).status).toBe(["OWNER", "MANAGER"].includes(role) ? 201 : ["KITCHEN", "WAITER"].includes(role) ? 403 : 404);
+      expect((await manage(request("/manage", { action: "newCategory", name: "Test" }, headers), params)).status).toBe(role === "OWNER" ? 201 : ["KITCHEN", "WAITER", "MANAGER"].includes(role) ? 403 : 404);
       expect((await verify(request("/verify", { action: "verify", reason: "Stage A verification fixture." }, headers), params)).status).toBe(role === "ADMIN" ? 200 : 403);
       expect((await staff(request("/staff", undefined, headers))).status).toBe(["OWNER", "KITCHEN", "MANAGER"].includes(role) ? 200 : role === "WAITER" ? 403 : 404);
     }

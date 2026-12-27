@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useLanguage } from "../language-provider";
 import type { MessageKey } from "@/lib/i18n";
+import StaffSection from "./staff-section";
 type Item = { id: string; name: string; description: string; priceMinor: number; currency: string; available: boolean; modifierGroups: { id: string; name: string; options: { id: string; name: string; priceDeltaMinor: number; available: boolean }[] }[] };
 type Category = { id: string; name: string; items: Item[] };
-type Cafe = { id: string; name: string; description: string; address: string; city: string; quiet: string; wifi: string; outdoorSeating: string; accessible: string; timezone: string; pickupEnabled: boolean; openingHours: { dayOfWeek: number; openMinute: number; closeMinute: number }[]; closures: { id: string; startsAt: Date | string; endsAt: Date | string; reason: string }[]; categories: Category[] };
+type Cafe = { id: string; name: string; membershipRole: "OWNER" | "MANAGER"; description: string; address: string; city: string; quiet: string; wifi: string; outdoorSeating: string; accessible: string; timezone: string; pickupEnabled: boolean; openingHours: { dayOfWeek: number; openMinute: number; closeMinute: number }[]; closures: { id: string; startsAt: Date | string; endsAt: Date | string; reason: string }[]; categories: Category[] };
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const timeValue = (minute: number | undefined) => minute === undefined ? "09:00" : minute >= 1440 ? "00:00" : `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 const minuteValue = (value: FormDataEntryValue, end = false) => { const [hours, minutes] = String(value).split(":").map(Number); const minute = hours * 60 + minutes; return end && minute === 0 ? 1440 : minute; };
@@ -38,6 +39,7 @@ export default function Owner({ cafes }: { cafes: Cafe[] }) {
     {msg && <p className="notice">{msg}</p>}
     {cafes.map(cafe => <section className="panel" key={cafe.id}>
       <h2>{cafe.name}</h2>
+      <StaffSection cafeId={cafe.id} editable={cafe.membershipRole === "OWNER"}/>
       <form onSubmit={e => { e.preventDefault(); save(cafe.id, { action: "profile", ...values(e.currentTarget) }); }}>
         <label className="field">{t("owner.description")}<input name="description" defaultValue={cafe.description}/></label>
         <div className="detailgrid"><label className="field">{t("owner.address")}<input name="address" defaultValue={cafe.address}/></label><label className="field">{t("owner.city")}<input name="city" defaultValue={cafe.city}/></label></div>

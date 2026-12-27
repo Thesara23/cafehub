@@ -7,6 +7,7 @@ import { accountApprovalService } from "@/lib/account-approval/service";
 
 export type AuthorizationAction =
   | "cafe.manage"
+  | "cafe.staff.read"
   | "cafe.staff.manage"
   | "cafe.orders.read"
   | "cafe.order.prepare"
@@ -14,7 +15,8 @@ export type AuthorizationAction =
   | "cafe.order.handoff";
 
 const cafeRoles: Partial<Record<AuthorizationAction, Role[]>> = {
-  "cafe.manage": ["OWNER", "MANAGER"],
+  "cafe.manage": ["OWNER"],
+  "cafe.staff.read": ["OWNER", "MANAGER"],
   "cafe.staff.manage": ["OWNER"],
   "cafe.orders.read": ["OWNER", "KITCHEN", "MANAGER"],
   "cafe.order.prepare": ["OWNER", "KITCHEN", "MANAGER"],
@@ -37,7 +39,7 @@ export async function requireApprovedUser(request?: Request) {
 export async function requireRequestedRole(request: Request | undefined, requestedRole: "CUSTOMER" | "CAFE_OWNER") {
   const actor = await requireApprovedUser(request);
   const application = await accountApprovalService.requestedRole(actor.id);
-  if (application && (application.status !== "APPROVED" || application.requestedRole !== requestedRole)) {
+  if (!application || application.status !== "APPROVED" || application.requestedRole !== requestedRole) {
     throw new AuthorizationError(403, "REQUESTED_ROLE_REQUIRED");
   }
   return actor;

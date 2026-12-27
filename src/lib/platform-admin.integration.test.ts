@@ -1,5 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
+import { existsSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { PrismaClient, PlatformPermissionCode } from "@prisma/client";
 import { seedDevelopment } from "../../prisma/fixtures";
 import { requireTestDatabase } from "./environment";
@@ -24,6 +26,7 @@ import { hashPassword } from "./identity/crypto";
 import { discoverCafes } from "./catalog";
 import { quoteCart } from "./orders";
 import { platformAdminService } from "./platform-admin/service";
+import { allPlatformPermissions } from "./platform-admin/permissions";
 
 const db = new PrismaClient();
 const integrationPassword = "CafeHub-platform-admin-test-password-2045";
@@ -39,6 +42,11 @@ const permissionValues = {
   "messages.view_justified": PlatformPermissionCode.MESSAGES_VIEW_JUSTIFIED,
 } as const;
 type Permission = keyof typeof permissionValues;
+
+function hasPromotionPath(directory: string): boolean {
+  if (!existsSync(directory)) return false;
+  return readdirSync(directory, { withFileTypes: true }).some(entry => /promotion/i.test(entry.name) || (entry.isDirectory() && hasPromotionPath(join(directory, entry.name))));
+}
 
 function request(path: string, body?: unknown, token?: string, method?: string) {
   return new Request(`http://localhost${path}`, {
@@ -66,6 +74,13 @@ beforeEach(async () => { vi.unstubAllEnvs(); await db.authRateLimit.deleteMany()
 afterAll(async () => { vi.unstubAllEnvs(); await db.$disconnect(); });
 
 describe("platform permission guard", () => {
+  it("keeps settings and promotions unavailable and settings out of the admin grant list", () => {
+    expect(allPlatformPermissions).not.toContain("settings.manage");
+    expect(existsSync("src/app/api/admin/settings")).toBe(false);
+    expect(existsSync("src/app/admin/settings")).toBe(false);
+    expect(hasPromotionPath("src/app")).toBe(false);
+  });
+
   it("rejects normal users and role-only admins on every admin API route", async () => {
     const normal = await createUser("Ordinary account");
     const roleOnlyAdmin = await createUser("Role-only admin", email(), "ADMIN");
@@ -162,19 +177,19 @@ describe("platform permission guard", () => {
 });
 
 describe("platform admin grant", () => {
-  it("creates all eight grants once and records one system grant audit row", async () => {
+  it("creates all seven grantable permissions once and records one system grant audit row", async () => {
     const targetEmail = email();
     const first = await platformAdminService.grantAdmin({ email: targetEmail, create: true, displayName: "New platform admin", password: integrationPassword });
     const user = await db.user.findUniqueOrThrow({ where: { id: first.userId } });
     expect(user.platformRole).toBe("ADMIN");
     expect(user.emailVerifiedAt).toBeInstanceOf(Date);
     expect(user.passwordHash).toMatch(/^\$argon2id\$/);
-    expect(await db.platformPermission.count({ where: { userId: user.id, revokedAt: null } })).toBe(8);
+    expect(await db.platformPermission.count({ where: { userId: user.id, revokedAt: null } })).toBe(7);
     expect(first.platformRole).toBe("ADMIN");
-    expect(first.activePermissionCount).toBe(8);
+    expect(first.activePermissionCount).toBe(7);
     const second = await platformAdminService.grantAdmin({ email: targetEmail, repair: true, displayName: "Ignored second name", password: "unused-second-password-value" });
     expect(second.changed).toBe(false);
-    expect(await db.platformPermission.count({ where: { userId: user.id } })).toBe(8);
+    expect(await db.platformPermission.count({ where: { userId: user.id } })).toBe(7);
     const audits = await db.auditLog.findMany({ where: { targetId: user.id, action: "PLATFORM_ADMIN_GRANTED" } });
     expect(audits).toHaveLength(1);
     expect(audits[0]).toMatchObject({ actorId: "system:grant-admin", targetType: "User", reason: "Platform administrator grant" });
@@ -197,11 +212,11 @@ describe("platform admin grant", () => {
     expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).platformRole).toBe("USER");
 
     const repaired = await platformAdminService.grantAdmin({ email: user.email, repair: true });
-    expect(repaired).toMatchObject({ userId: user.id, platformRole: "ADMIN", approvalStatus: "APPROVED", activePermissionCount: 8, changed: true });
+    expect(repaired).toMatchObject({ userId: user.id, platformRole: "ADMIN", approvalStatus: "APPROVED", activePermissionCount: 7, changed: true });
     const again = await platformAdminService.grantAdmin({ email: user.email, repair: true });
-    expect(again).toMatchObject({ platformRole: "ADMIN", activePermissionCount: 8, changed: false });
-    expect(await db.platformPermission.count({ where: { userId: user.id, revokedAt: null } })).toBe(8);
-    expect(await db.platformPermission.count({ where: { userId: user.id } })).toBe(8);
+    expect(again).toMatchObject({ platformRole: "ADMIN", activePermissionCount: 7, changed: false });
+    expect(await db.platformPermission.count({ where: { userId: user.id, revokedAt: null } })).toBe(7);
+    expect(await db.platformPermission.count({ where: { userId: user.id } })).toBe(7);
     expect(await db.auditLog.count({ where: { targetId: user.id, actorId: "system:grant-admin", action: "PLATFORM_ADMIN_GRANTED" } })).toBe(1);
   });
 
@@ -224,7 +239,7 @@ describe("platform admin grant", () => {
     vi.stubEnv("NODE_ENV", "production");
     const result = await platformAdminService.grantAdmin({ email: user.email, repair: true });
     expect(result.twoFactorEnabled).toBe(true);
-    expect(await db.platformPermission.count({ where: { userId: user.id, revokedAt: null } })).toBe(8);
+    expect(await db.platformPermission.count({ where: { userId: user.id, revokedAt: null } })).toBe(7);
   });
 
   it("leaves seeded café owner accounts and memberships unchanged when another email is granted", async () => {
@@ -327,7 +342,9 @@ describe("admin user, café, moderation, audit, and justified access routes", ()
   it("keeps message access behind its permission and audit reason while returning 501", async () => {
     const admin = await createAdmin(["messages.view_justified"]);
     expect((await viewMessage(request("/api/admin/messages/message-1/view", {}, admin.token), { params: Promise.resolve({ id: "message-1" }) })).status).toBe(400);
-    expect((await viewMessage(request("/api/admin/messages/message-1/view", { reason: "Support case needs a message review." }, admin.token), { params: Promise.resolve({ id: "message-1" }) })).status).toBe(501);
+    const messageResponse = await viewMessage(request("/api/admin/messages/message-1/view", { reason: "Support case needs a message review." }, admin.token), { params: Promise.resolve({ id: "message-1" }) });
+    expect(messageResponse.status).toBe(501);
+    expect(await messageResponse.text()).toBe("");
     const logs = await db.auditLog.findMany({ where: { targetId: "message-1" }, orderBy: { createdAt: "asc" } });
     expect(logs.map(log => log.outcome)).toEqual(["REJECTED", "REJECTED"]);
     expect(logs[1].reason).toBe("Support case needs a message review.");

@@ -22,7 +22,7 @@ export default async function OwnerPage() {
     throw error;
   }
   const memberships = await prisma.cafeMembership.findMany({
-    where: { userId: allowed.actor.id, role: { in: ["OWNER", "MANAGER"] } },
+    where: { userId: allowed.actor.id, role: "OWNER" },
     include: {
       cafe: {
         include: {
@@ -38,5 +38,5 @@ export default async function OwnerPage() {
     },
   });
   if (!memberships.length) return await accountApprovalService.hasApprovedRole(user.id, "CAFE_OWNER") ? <main className="wrap"><div className="pagehead"><div className="eyebrow">{t("owner.title", locale)}</div><h1>{t("owner.yourCafes", locale)}</h1></div><Owner cafes={[]}/></main> : <main className="wrap"><div className="empty">{t("owner.noAccess", locale)}</div></main>;
-  return <main className="wrap"><div className="pagehead"><div className="eyebrow">{t("owner.title", locale)}</div><h1>{t("owner.yourCafes", locale)}</h1></div><Owner cafes={memberships.map(membership => membership.cafe)}/></main>;
+  return <main className="wrap"><div className="pagehead"><div className="eyebrow">{t("owner.title", locale)}</div><h1>{t("owner.yourCafes", locale)}</h1></div><Owner cafes={memberships.map(membership => ({ ...membership.cafe, membershipRole: "OWNER" as const }))}/></main>;
 }

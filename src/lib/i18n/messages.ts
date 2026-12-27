@@ -1,4 +1,5 @@
 export const messages = {
+  "common.retry": { en: "Retry", fa: "تلاش دوباره" },
   "language.english": { en: "English", fa: "انگلیسی" },
   "language.persian": { en: "Persian", fa: "فارسی" },
   "language.switchToEnglish": { en: "Switch language to English", fa: "تغییر زبان به انگلیسی" },
@@ -338,6 +339,31 @@ export const messages = {
   "owner.saved": { en: "Saved successfully.", fa: "با موفقیت ذخیره شد." },
   "owner.saveFailed": { en: "Save failed.", fa: "ذخیره انجام نشد." },
   "owner.createFirst": { en: "Create your first café", fa: "اولین کافه خود را بسازید" },
+  "owner.staff.title": { en: "Staff", fa: "کارکنان" },
+  "owner.staff.loading": { en: "Loading staff…", fa: "در حال بارگذاری کارکنان…" },
+  "owner.staff.loadError": { en: "Staff could not be loaded.", fa: "بارگذاری کارکنان انجام نشد." },
+  "owner.staff.empty": { en: "No staff members yet.", fa: "هنوز کارمندی ثبت نشده است." },
+  "owner.staff.name": { en: "Name", fa: "نام" },
+  "owner.staff.email": { en: "Email", fa: "ایمیل" },
+  "owner.staff.role": { en: "Role", fa: "نقش" },
+  "owner.staff.joined": { en: "Joined", fa: "تاریخ پیوستن" },
+  "owner.staff.addEmail": { en: "Add approved account by email", fa: "افزودن حساب تأییدشده با ایمیل" },
+  "owner.staff.add": { en: "Add staff", fa: "افزودن کارمند" },
+  "owner.staff.adding": { en: "Adding…", fa: "در حال افزودن…" },
+  "owner.staff.added": { en: "Staff member added.", fa: "کارمند اضافه شد." },
+  "owner.staff.updated": { en: "Staff role updated.", fa: "نقش کارمند به‌روز شد." },
+  "owner.staff.remove": { en: "Remove", fa: "حذف" },
+  "owner.staff.removing": { en: "Removing…", fa: "در حال حذف…" },
+  "owner.staff.removed": { en: "Staff member removed.", fa: "کارمند حذف شد." },
+  "owner.staff.confirmRemove": { en: "Remove this staff member?", fa: "این کارمند حذف شود؟" },
+  "owner.staff.error": { en: "The staff action could not be completed.", fa: "انجام عملیات کارکنان ممکن نشد." },
+  "owner.staff.notFound": { en: "No account exists for this email.", fa: "حسابی با این ایمیل پیدا نشد." },
+  "owner.staff.notApproved": { en: "This account is not approved yet.", fa: "این حساب هنوز تأیید نشده است." },
+  "owner.staff.ownerProtected": { en: "Owners cannot be changed here. Use the owner workflow.", fa: "مالک را نمی‌توان اینجا تغییر داد. از روند مدیریت مالک استفاده کنید." },
+  "owner.staff.lastOwner": { en: "The café’s last owner cannot be removed or demoted.", fa: "آخرین مالک کافه را نمی‌توان حذف یا تنزل داد." },
+  "owner.staff.alreadyExists": { en: "This account already has a staff role at this café.", fa: "این حساب از قبل در این کافه نقش کارکنان دارد." },
+  "owner.staff.invalidRole": { en: "Choose KITCHEN, WAITER, or MANAGER.", fa: "نقش آشپزخانه، پیشخدمت یا مدیر را انتخاب کنید." },
+  "owner.staff.rateLimit": { en: "Too many staff additions. Try again later.", fa: "تعداد افزودن کارکنان زیاد است. بعداً دوباره تلاش کنید." },
   "owner.createHint": { en: "Approved café owners can create a private draft. Platform verification is still required before it becomes public.", fa: "مالک‌های تأییدشده می‌توانند پیش‌نویس خصوصی بسازند. پیش از عمومی شدن، تأیید پلتفرم لازم است." },
   "owner.cafeName": { en: "Café name", fa: "نام کافه" },
   "owner.slug": { en: "Café slug", fa: "شناسه کافه" },
@@ -402,3 +428,4 @@ export const messages = {
 } as const satisfies Record<string, { en: string; fa: string }>;
 
 export type MessageKey = keyof typeof messages;
+

@@ -119,6 +119,14 @@ footer { display: flex; justify-content: space-between; gap: 12px; border-top: 1
 .profile-memberships li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .profile-security { display: flex; flex-wrap: wrap; gap: 10px; }
 .profile-security .btn { min-height: 42px; }
+.staff-panel { overflow: hidden; }
+.staff-table-wrap { max-width: 100%; overflow-x: auto; }
+.staff-table { width: 100%; min-width: 620px; border-collapse: collapse; text-align: start; }
+.staff-table th, .staff-table td { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: start; }
+.staff-table select { min-width: 120px; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); }
+.staff-add-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(120px, .55fr) auto; gap: 12px; align-items: end; padding-top: 12px; }
+.staff-add-form .field { margin-bottom: 0; }
+.staff-remove { min-height: 38px; }
 .profile-avatar-row { display: flex; align-items: center; gap: 16px; }
 .profile-avatar { width: 88px; height: 88px; flex: 0 0 88px; border-radius: 50%; object-fit: cover; background: var(--green); color: white; }
 .profile-avatar-initials { display: grid; place-items: center; font-size: 26px; font-weight: 750; }
@@ -150,6 +158,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; border-top: 1
   .detailgrid { grid-template-columns: 1fr; }
   .sectionhead h2 { font-size: 24px; }
   .profile-heading { align-items: start; }
+  .staff-add-form { grid-template-columns: 1fr; }
   .profile-security { display: grid; grid-template-columns: 1fr; }
 }
 .password-field { min-width: 0; }

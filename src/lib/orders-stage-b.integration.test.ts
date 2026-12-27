@@ -48,6 +48,7 @@ async function createOrder(token: string, lines = [{ itemId: itemA, quantity: 1,
 beforeEach(async () => {
   const tag = randomUUID();
   const customer = await db.user.create({ data: { name: "Customer", email: `customer-${tag}@test.invalid`, passwordHash: "fixture-only" } });
+  await db.accountApplication.create({ data: { userId: customer.id, requestedRole: "CUSTOMER", status: "APPROVED" } });
   const owner = await db.user.create({ data: { name: "Owner", email: `owner-${tag}@test.invalid`, passwordHash: "fixture-only" } });
   customerId = customer.id;
   customerToken = await createSessionToken(customer.id);
@@ -66,6 +67,14 @@ beforeEach(async () => {
 afterAll(async () => db.$disconnect());
 
 describe("Stage B order integrity through HTTP route handlers", () => {
+  it("allows an approved CUSTOMER application to save a cart and check out", async () => {
+    const saved = await saveCart(customerToken, [{ itemId: itemA, quantity: 1, modifiers: [] }]);
+    expect(saved.response.status).toBe(200);
+    const checkedOut = await checkout(customerToken, saved.cart);
+    expect(checkedOut.status).toBe(201);
+    expect(await db.order.count({ where: { customerId } })).toBe(1);
+  });
+
   it("creates one order and one payment for duplicate checkout with the same Idempotency-Key", async () => {
     const saved = await saveCart(customerToken, [{ itemId: itemA, quantity: 1, modifiers: [] }]);
     const key = randomUUID();

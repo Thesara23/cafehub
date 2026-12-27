@@ -29,4 +29,11 @@ describe("admin permission-scoped controls", () => {
     expect(markup).not.toContain("Request message access");
     expect(markup).not.toContain("<form");
   });
+
+  it("does not render a settings section even for a legacy settings permission", () => {
+    const markup = renderToStaticMarkup(createElement(Admin, { cafes: [], permissions: ["settings.manage"] }));
+
+    expect(markup).not.toContain("Platform settings");
+    expect(markup).not.toContain("The permission is ready; platform settings controls are not implemented yet.");
+  });
 });

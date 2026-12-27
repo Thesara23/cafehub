@@ -12,7 +12,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     throw error;
   }
   try { return await prisma.$transaction(async tx => {
-  await lockMembership(tx, actor.id, id, ["OWNER", "MANAGER"]);
+  await lockMembership(tx, actor.id, id, ["OWNER"]);
 
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || !("action" in body) || typeof (body as { action?: unknown }).action !== "string") return NextResponse.json({ error: "Invalid request." }, { status: 400 });

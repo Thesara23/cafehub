@@ -16,7 +16,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Enter a reason of at least 10 characters before requesting message access." }, { status: 400 });
     }
     await platformAdminService.recordMessagePlaceholder(actor.id, id, parsed.data.reason);
-    return NextResponse.json({ error: "Message support access is not available yet." }, { status: 501 });
+    return new Response(null, { status: 501 });
   } catch (error) {
     const response = platformAdminHttpError(error);
     if (response) return response;

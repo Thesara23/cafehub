@@ -12,4 +12,4 @@ export const platformPermissionCodes = {
 } as const;
 
 export type PlatformPermission = keyof typeof platformPermissionCodes;
-export const allPlatformPermissions = Object.keys(platformPermissionCodes) as PlatformPermission[];
+export const allPlatformPermissions = (Object.keys(platformPermissionCodes) as PlatformPermission[]).filter(permission => permission !== "settings.manage");

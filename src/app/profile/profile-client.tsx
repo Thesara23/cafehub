@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { oncePerMount } from "../identity/mount-load";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useLanguage } from "../language-provider";
 import type { MessageKey } from "@/lib/i18n";
@@ -69,15 +70,20 @@ export default function ProfileClient() {
     finally { setAvatarAction(null); }
   }
 
-  useEffect(() => {
-    void fetch("/api/account/profile", { cache: "no-store" }).then(async response => {
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || translateRef.current("profile.loadError"));
-      setProfile(body as Profile);
-      setDisplayName((body as Profile).displayName);
-    }).catch(() => setError(translateRef.current("profile.loadError"))).finally(() => setLoading(false));
-  }, []);
-
+  const loadRef = useRef<ReturnType<typeof oncePerMount<Profile>> | null>(null);
+  if (!loadRef.current) loadRef.current = oncePerMount(async () => {
+    const response = await fetch("/api/account/profile", { cache: "no-store", signal: AbortSignal.timeout(10_000) });
+    if (!response.ok) throw new Error("PROFILE_LOAD_FAILED");
+    return await response.json() as Profile;
+  });
+  const [loadFailed, setLoadFailed] = useState(false);
+  function applyLoad(pending: Promise<Profile>) {
+    setLoading(true); setLoadFailed(false); setError("");
+    void pending.then(body => { setProfile(body); setDisplayName(body.displayName); })
+      .catch(() => { setLoadFailed(true); setError(translateRef.current("profile.loadError")); })
+      .finally(() => setLoading(false));
+  }
+  useEffect(() => { applyLoad(loadRef.current!.load()); }, []);
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true); setError(""); setSuccess("");
@@ -100,6 +106,7 @@ export default function ProfileClient() {
     <div className="profile-heading"><div><div className="eyebrow">{t("profile.eyebrow")}</div><h1>{t("profile.title")}</h1></div></div>
     {loading && <p className="notice neutral" role="status">{t("profile.loading")}</p>}
     {!loading && error && <p className="notice error" role="alert">{error}</p>}
+    {!loading && loadFailed && <button type="button" className="btn secondary" onClick={() => applyLoad(loadRef.current!.retry())}>{t("common.retry")}</button>}
     {!loading && profile && <>
       {success && <p className="notice" role="status">{success}</p>}
       <section className="panel profile-panel" aria-labelledby="profile-avatar-heading">
@@ -135,3 +142,4 @@ export default function ProfileClient() {
     </>}
   </section>;
 }
+
