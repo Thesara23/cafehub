@@ -30,7 +30,12 @@ export async function seedDevelopment(prisma: PrismaClient) {
   ];
   for (let i = 0; i < cafes.length; i++) {
     const data = cafes[i];
-    const cafe = await prisma.cafe.upsert({ where: { slug: data.slug }, update: {}, create: { ...data, published: true, verified: true } });
+    const cafe = await prisma.cafe.upsert({ where: { slug: data.slug }, update: { timezone: "Asia/Tehran", pickupEnabled: true }, create: { ...data, timezone: "Asia/Tehran", pickupEnabled: true, published: true, verified: true } });
+    for (let dayOfWeek = 0; dayOfWeek < 7; dayOfWeek++) await prisma.cafeOpeningHour.upsert({
+      where: { cafeId_dayOfWeek: { cafeId: cafe.id, dayOfWeek } },
+      update: { openMinute: 480, closeMinute: 1380 },
+      create: { cafeId: cafe.id, dayOfWeek, openMinute: 480, closeMinute: 1380 },
+    });
     const ownerEmail = i === 0 ? "owner@cafehub.test" : "sara@cafehub.test";
     const kitchenEmail = i === 0 ? "kitchen@cafehub.test" : "mehdi@cafehub.test";
     for (const [email, role] of [[ownerEmail, Role.OWNER], [kitchenEmail, Role.KITCHEN]] as const) await prisma.cafeMembership.upsert({ where: { userId_cafeId_role: { userId: users.get(email)!.id, cafeId: cafe.id, role } }, update: {}, create: { userId: users.get(email)!.id, cafeId: cafe.id, role } });

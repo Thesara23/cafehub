@@ -1,16 +1,33 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { currentUser } from "@/lib/auth";
 import MobileNav from "./mobile-nav";
-import SignOut from "./sign-out";
+import SiteHeader from "./site-header";
+import LanguageProvider from "./language-provider";
+import { getServerLocale } from "@/lib/i18n/server";
+import { t } from "@/lib/i18n";
 import { prisma } from "@/lib/prisma";
+import { accountApprovalService } from "@/lib/account-approval/service";
 import "./styles.css";
 
-export const metadata: Metadata = { title: "CaféHub — find your kind of café", description: "Discover neighborhood cafés and order ahead for pickup." };
+export async function generateMetadata(): Promise<Metadata> {
+  const locale = await getServerLocale();
+  return { title: t("metadata.title", locale), description: t("metadata.description", locale) };
+}
 export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  const locale = await getServerLocale();
   const user = await currentUser();
-  const roles = user ? (await prisma.cafeMembership.findMany({ where: { userId: user.id }, select: { role: true } })).map(m => m.role) : [];
-  const isPlatformAdmin = user?.platformRole === "ADMIN";
-  return <html lang="en"><body><header className="topbar"><Link className="brand" href="/">café<span>hub</span></Link><nav><Link href="/">Discover</Link>{user && <><Link href="/orders">My orders</Link>{roles.some(role => role === "OWNER" || role === "KITCHEN" || role === "MANAGER") && <Link href="/kitchen">Staff</Link>}{roles.some(role => role === "OWNER" || role === "MANAGER") && <Link href="/owner">Manage</Link>}{isPlatformAdmin && <Link href="/admin">Admin</Link>}<span className="nav-user">{user.name}</span><SignOut/></>}<span className="nav-user">{!user&&<Link href="/login">Sign in</Link>}</span></nav></header>{children}<footer>Good coffee, closer to you. <span>© CaféHub</span></footer><MobileNav signedIn={Boolean(user)}/></body></html>;
+  const approved = user?.approvalStatus === "APPROVED";
+  const roles = approved ? (await prisma.cafeMembership.findMany({ where: { userId: user.id }, select: { role: true } })).map(m => m.role) : [];
+  const application = approved ? await accountApprovalService.requestedRole(user.id) : null;
+  const canOrder = !application || application.requestedRole === "CUSTOMER";
+  const canManageCafes = roles.some(role => role === "OWNER" || role === "MANAGER") || application?.requestedRole === "CAFE_OWNER";
+  const platformPermissions = approved ? await prisma.platformPermission.findMany({ where: { userId: user.id, revokedAt: null }, select: { id: true }, take: 1 }) : [];
+  const hasPlatformAccess = user?.platformRole === "ADMIN" && platformPermissions.length > 0;
+  return <html lang={locale} dir={locale === "fa" ? "rtl" : "ltr"}><body><LanguageProvider initialLocale={locale}>
+    <SiteHeader userName={user?.name ?? null} approved={approved} canOrder={canOrder} canManageCafes={canManageCafes} canUseStaff={roles.some(role => role === "OWNER" || role === "KITCHEN" || role === "MANAGER")} hasPlatformAccess={hasPlatformAccess}/>
+    {children}
+    <footer>{t("footer.tagline", locale)} <span>{t("footer.copyright", locale)}</span></footer>
+    <MobileNav signedIn={Boolean(user)} approved={approved} canOrder={canOrder} canManageCafes={canManageCafes}/>
+  </LanguageProvider></body></html>;
 }

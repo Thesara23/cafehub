@@ -1,7 +1,7 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type RequestedAccountRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
-const publicUser = { id: true, name: true, email: true, emailVerifiedAt: true, platformRole: true } as const;
+const publicUser = { id: true, name: true, email: true, emailVerifiedAt: true, platformRole: true, approvalStatus: true } as const;
 
 export const identityExtrasRepository = {
   async createOAuthTransaction(data: { stateHash: string; nonceHash: string; codeVerifierEncrypted: string; purpose: "SIGN_IN" | "LINK"; userId: string | null; expiresAt: Date }) {
@@ -24,8 +24,29 @@ export const identityExtrasRepository = {
   findUserByEmail(email: string) {
     return prisma.user.findUnique({ where: { email } });
   },
-  createGoogleUser(data: { name: string; email: string; emailVerifiedAt: Date | null; subject: string; passwordHash: string }) {
-    return prisma.user.create({ data: { name: data.name, email: data.email, emailVerifiedAt: data.emailVerifiedAt, passwordHash: data.passwordHash, googleIdentity: { create: { subject: data.subject, email: data.email } } }, select: publicUser });
+  async createPendingGoogleSignup(data: { tokenHash: string; name: string; email: string; emailVerifiedAt: Date | null; googleSubject: string; expiresAt: Date }) {
+    await prisma.pendingGoogleSignup.updateMany({ where: { email: data.email, usedAt: null }, data: { usedAt: new Date() } });
+    await prisma.pendingGoogleSignup.create({ data });
+  },
+  async completePendingGoogleSignup(tokenHash: string, requestedRole: RequestedAccountRole, passwordHash: string, now: Date) {
+    return prisma.$transaction(async tx => {
+      const pending = await tx.pendingGoogleSignup.findUnique({ where: { tokenHash } });
+      if (!pending || pending.usedAt || pending.expiresAt <= now) return null;
+      const claimed = await tx.pendingGoogleSignup.updateMany({ where: { id: pending.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
+      if (claimed.count !== 1) return null;
+      return tx.user.create({
+        data: {
+          name: pending.name,
+          email: pending.email,
+          emailVerifiedAt: pending.emailVerifiedAt,
+          passwordHash,
+          approvalStatus: "PENDING",
+          accountApplication: { create: { requestedRole, status: "PENDING" } },
+          googleIdentity: { create: { subject: pending.googleSubject, email: pending.email } },
+        },
+        select: publicUser,
+      });
+    }, { isolationLevel: "Serializable" });
   },
   linkGoogleIdentity(userId: string, subject: string, email: string) {
     return prisma.googleIdentity.create({ data: { userId, subject, email } });
@@ -57,7 +78,7 @@ export const identityExtrasRepository = {
     await prisma.pendingTwoFactorChallenge.create({ data: { tokenHash, userId, expiresAt } });
   },
   findPendingTwoFactor(tokenHash: string) {
-    return prisma.pendingTwoFactorChallenge.findUnique({ where: { tokenHash }, include: { user: { select: { id: true, name: true, email: true, totpSecretEncrypted: true, twoFactorEnabledAt: true, lastTotpCounter: true } } } });
+    return prisma.pendingTwoFactorChallenge.findUnique({ where: { tokenHash }, include: { user: { select: { id: true, name: true, email: true, approvalStatus: true, totpSecretEncrypted: true, twoFactorEnabledAt: true, lastTotpCounter: true } } } });
   },
   async completePendingWithTotp(pendingId: string, userId: string, counter: number, session: { tokenHash: string; expiresAt: Date }, now: Date) {
     try {
@@ -135,6 +156,7 @@ export const identityExtrasRepository = {
       if (soleOwnerNames.length) return { result: "sole-owner" as const, cafes: soleOwnerNames };
       const claimed = await tx.accountDeletionToken.updateMany({ where: { id: token.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
       if (claimed.count !== 1) return { result: "invalid" as const };
+      const avatar = await tx.avatar.findUnique({ where: { userId: token.userId }, select: { storageKey: true } });
       const email = `deleted+${token.userId}@redacted.invalid`;
       await tx.accountDeletionToken.deleteMany({ where: { userId: token.userId } });
       await tx.authSession.updateMany({ where: { userId: token.userId, revokedAt: null }, data: { revokedAt: now } });
@@ -149,8 +171,9 @@ export const identityExtrasRepository = {
       await tx.oAuthTransaction.deleteMany({ where: { userId: token.userId } });
       await tx.passwordResetToken.deleteMany({ where: { userId: token.userId } });
       await tx.emailVerificationToken.deleteMany({ where: { userId: token.userId } });
+      await tx.avatar.deleteMany({ where: { userId: token.userId } });
       await tx.user.update({ where: { id: token.userId }, data: { name: "Deleted user", email, emailVerifiedAt: null, passwordHash: null, platformRole: "USER", sessionVersion: { increment: 1 }, totpSecretEncrypted: null, twoFactorEnabledAt: null, lastTotpCounter: null, emailNotificationsEnabled: false, marketingEnabled: false } });
-      return { result: "deleted" as const };
+      return { result: "deleted" as const, avatarStorageKey: avatar?.storageKey ?? null };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   },
 };

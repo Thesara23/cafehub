@@ -22,10 +22,10 @@ export async function POST(request: Request) {
     }
     if (client === "mobile") {
       const token = await createSessionToken(profile.id);
-      return NextResponse.json({ id: profile.id, name: profile.name, token }, { headers: { "Cache-Control": "no-store" } });
+      return NextResponse.json({ id: profile.id, name: profile.name, token, approvalStatus: profile.approvalStatus }, { headers: { "Cache-Control": "no-store" } });
     }
     await createSession(profile.id);
-    return NextResponse.json({ id: profile.id, name: profile.name }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ id: profile.id, name: profile.name, approvalStatus: profile.approvalStatus }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof AuthRequestError) return NextResponse.json({ error: error.message }, {
       status: error.status,

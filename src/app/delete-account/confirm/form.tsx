@@ -1,7 +1,9 @@
 "use client";
 import { useState, type FormEvent } from "react";
+import { useLanguage } from "../../language-provider";
 
 export function ConfirmAccountDeletionForm() {
+  const { t } = useLanguage();
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState("");
 
@@ -9,7 +11,7 @@ export function ConfirmAccountDeletionForm() {
     event.preventDefault();
     const token = new URLSearchParams(window.location.search).get("token") || "";
     if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
-      setState("The confirmation link is invalid or expired.");
+      setState(t("delete.invalid"));
       return;
     }
     setBusy(true);
@@ -17,10 +19,10 @@ export function ConfirmAccountDeletionForm() {
     try {
       const response = await fetch("/api/account/delete/confirm", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
       const result = await response.json();
-      setState(response.ok ? "Your account has been deleted and personal details anonymized." : result.error || "The confirmation link is invalid or expired.");
-    } catch { setState("Unable to reach the server. Check your connection and try again."); }
+      setState(response.ok ? t("delete.done") : result.error || t("delete.invalid"));
+    } catch { setState(t("delete.connection")); }
     finally { setBusy(false); }
   }
 
-  return <><form onSubmit={confirm}><button className="btn" disabled={busy}>{busy ? "Deleting account…" : "Confirm account deletion"}</button></form>{state && <p className="notice" role="status">{state}</p>}</>;
+  return <><form onSubmit={confirm}><button className="btn" disabled={busy}>{busy ? t("delete.deleting") : t("delete.confirm")}</button></form>{state && <p className="notice" role="status">{state}</p>}</>;
 }

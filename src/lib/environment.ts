@@ -26,6 +26,23 @@ export function assertProductionEmailSender() {
     throw new Error("Production cannot start until a production EmailSender is implemented and configured.");
   }
 }
+export type StorageProvider = "local" | "s3";
+export type StorageEnvironment = Record<string, string | undefined>;
+export function assertStorageConfig(env: StorageEnvironment = process.env): StorageProvider {
+  const provider = env.STORAGE_PROVIDER ?? (env.NODE_ENV === "production" ? undefined : "local");
+  if (provider !== "local" && provider !== "s3") throw new Error("STORAGE_PROVIDER must be set to local or s3.");
+  if (provider === "local" && env.NODE_ENV === "production") throw new Error("Production storage must use S3.");
+  if (provider === "s3") {
+    const required = ["S3_ENDPOINT", "S3_REGION", "S3_BUCKET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const;
+    if (required.some(name => !env[name]?.trim())) throw new Error("S3 storage requires S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID, and S3_SECRET_ACCESS_KEY.");
+    let endpoint: URL;
+    try { endpoint = new URL(env.S3_ENDPOINT!); }
+    catch { throw new Error("S3_ENDPOINT must be a valid HTTP(S) URL without embedded credentials."); }
+    if (!/^https?:$/.test(endpoint.protocol) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) throw new Error("S3_ENDPOINT must be an HTTP(S) URL without embedded credentials or query values.");
+    if (env.NODE_ENV === "production" && endpoint.protocol !== "https:") throw new Error("Production S3_ENDPOINT must use HTTPS.");
+  }
+  return provider;
+}
 export function requireTestDatabase(value = process.env.DATABASE_URL) {
   if (!value) throw new Error("A disposable test DATABASE_URL is required.");
   const url = new URL(value);

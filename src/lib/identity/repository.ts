@@ -1,7 +1,7 @@
-import { Prisma, type Role } from "@prisma/client";
+import { Prisma, type RequestedAccountRole, type Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
-const profileSelect = { id: true, name: true, email: true, emailVerifiedAt: true, platformRole: true } as const;
+const profileSelect = { id: true, name: true, email: true, emailVerifiedAt: true, platformRole: true, approvalStatus: true } as const;
 
 export const identityRepository = {
   findUserByEmail(email: string) {
@@ -16,8 +16,17 @@ export const identityRepository = {
     return prisma.user.findUnique({ where: { id }, select: profileSelect });
   },
 
-  createUser(data: { name: string; email: string; passwordHash: string }) {
-    return prisma.user.create({ data, select: profileSelect });
+  createUser(data: { name: string; email: string; passwordHash: string; requestedRole: RequestedAccountRole }) {
+    return prisma.$transaction(tx => tx.user.create({
+      data: {
+        name: data.name,
+        email: data.email,
+        passwordHash: data.passwordHash,
+        approvalStatus: "PENDING",
+        accountApplication: { create: { requestedRole: data.requestedRole, status: "PENDING" } },
+      },
+      select: profileSelect,
+    }));
   },
 
   async upgradePasswordHash(userId: string, previousHash: string, passwordHash: string) {

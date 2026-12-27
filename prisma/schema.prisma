@@ -28,6 +28,42 @@ enum PlatformRole {
   @@map("PlatformRoleIdentity")
 }
 
+enum PlatformPermissionCode {
+  USERS_MANAGE            @map("users.manage")
+  APPLICATIONS_REVIEW     @map("applications.review")
+  CAFES_VERIFY            @map("cafes.verify")
+  MODERATION_REVIEW       @map("moderation.review")
+  AUDIT_VIEW              @map("audit.view")
+  SETTINGS_MANAGE         @map("settings.manage")
+  ORDERS_VIEW_JUSTIFIED   @map("orders.view_justified")
+  MESSAGES_VIEW_JUSTIFIED @map("messages.view_justified")
+
+  @@map("PlatformPermissionCode")
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum RequestedAccountRole {
+  CUSTOMER
+  CAFE_OWNER
+}
+
+enum AuditOutcome {
+  SUCCEEDED
+  REJECTED
+}
+
+enum ModerationReportStatus {
+  OPEN
+  DISMISSED
+  HIDDEN
+  REMOVED
+}
+
 enum AttributeState {
   YES
   NO
@@ -56,32 +92,40 @@ enum PaymentMethod {
 }
 
 model User {
-  id                      String                   @id @default(cuid())
-  name                    String
-  email                   String                   @unique
-  emailVerifiedAt         DateTime?
-  platformRole            PlatformRole             @default(USER)
-  sessionVersion          Int                      @default(0)
-  passwordHash            String?
-  emailNotificationsEnabled Boolean                 @default(true)
-  marketingEnabled         Boolean                 @default(false)
-  totpSecretEncrypted      String?
-  twoFactorEnabledAt       DateTime?
-  lastTotpCounter          Int?
-  lastDataExportAt         DateTime?
-  cafeMemberships         CafeMembership[]
-  platformGrants          PlatformGrant[]
-  sessions                AuthSession[]
-  passwordResetTokens     PasswordResetToken[]
-  emailVerificationTokens EmailVerificationToken[]
-  googleIdentity          GoogleIdentity?
-  oauthTransactions       OAuthTransaction[]
-  pendingTwoFactor        PendingTwoFactorChallenge[]
-  twoFactorRecoveryCodes  TwoFactorRecoveryCode[]
-  accountDeletionTokens   AccountDeletionToken[]
-  orders                  Order[]
-  events                  OrderEvent[]
-  createdAt               DateTime                 @default(now())
+  id                        String                      @id @default(cuid())
+  name                      String
+  email                     String                      @unique
+  emailVerifiedAt           DateTime?
+  platformRole              PlatformRole                @default(USER)
+  approvalStatus            ApprovalStatus              @default(APPROVED)
+  suspendedAt               DateTime?
+  suspensionReason          String?
+  sessionVersion            Int                         @default(0)
+  passwordHash              String?
+  emailNotificationsEnabled Boolean                     @default(true)
+  marketingEnabled          Boolean                     @default(false)
+  totpSecretEncrypted       String?
+  twoFactorEnabledAt        DateTime?
+  lastTotpCounter           Int?
+  lastDataExportAt          DateTime?
+  cafeMemberships           CafeMembership[]
+  platformGrants            PlatformGrant[]
+  platformPermissions       PlatformPermission[]
+  accountApplication        AccountApplication?
+  sessions                  AuthSession[]
+  passwordResetTokens       PasswordResetToken[]
+  emailVerificationTokens   EmailVerificationToken[]
+  googleIdentity            GoogleIdentity?
+  oauthTransactions         OAuthTransaction[]
+  pendingTwoFactor          PendingTwoFactorChallenge[]
+  twoFactorRecoveryCodes    TwoFactorRecoveryCode[]
+  accountDeletionTokens     AccountDeletionToken[]
+  avatar                    Avatar?
+  orders                    Order[]
+  carts                     Cart[]
+  events                    OrderEvent[]
+  settledPayments           Payment[]                   @relation("PaymentSettlement")
+  createdAt                 DateTime                    @default(now())
 }
 
 enum OAuthPurpose {
@@ -101,18 +145,33 @@ model GoogleIdentity {
 }
 
 model OAuthTransaction {
-  id                   String       @id @default(cuid())
-  stateHash            String       @unique
-  nonceHash            String
+  id                    String       @id @default(cuid())
+  stateHash             String       @unique
+  nonceHash             String
   codeVerifierEncrypted String
-  purpose              OAuthPurpose
-  userId               String?
-  expiresAt            DateTime
-  createdAt            DateTime     @default(now())
-  user                 User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose               OAuthPurpose
+  userId                String?
+  expiresAt             DateTime
+  createdAt             DateTime     @default(now())
+  user                  User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([expiresAt])
   @@index([userId, purpose])
+}
+
+model PendingGoogleSignup {
+  id              String    @id @default(cuid())
+  tokenHash       String    @unique
+  name            String
+  email           String
+  emailVerifiedAt DateTime?
+  googleSubject   String
+  expiresAt       DateTime
+  usedAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([email, expiresAt])
+  @@index([expiresAt])
 }
 
 model PendingTwoFactorChallenge {
@@ -150,26 +209,46 @@ model AccountDeletionToken {
   @@index([userId, expiresAt])
 }
 
+model Avatar {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  storageKey String   @unique
+  mimeType   String
+  sizeBytes  Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
 model Cafe {
-  id             String           @id @default(cuid())
-  slug           String           @unique
-  name           String
-  description    String           @default("")
-  address        String
-  city           String
-  latitude       Float?
-  longitude      Float?
-  published      Boolean          @default(false)
-  verified       Boolean          @default(false)
-  quiet          AttributeState   @default(UNKNOWN)
-  wifi           AttributeState   @default(UNKNOWN)
-  outdoorSeating AttributeState   @default(UNKNOWN)
-  accessible     AttributeState   @default(UNKNOWN)
-  memberships    CafeMembership[]
-  categories     MenuCategory[]
-  items          MenuItem[]
-  orders         Order[]
-  createdAt      DateTime         @default(now())
+  id               String            @id @default(cuid())
+  slug             String            @unique
+  name             String
+  description      String            @default("")
+  address          String
+  city             String
+  latitude         Float?
+  longitude        Float?
+  published        Boolean           @default(false)
+  verified         Boolean           @default(false)
+  suspendedAt      DateTime?
+  suspensionReason String?
+  timezone         String            @default("UTC")
+  pickupEnabled    Boolean           @default(false)
+  quiet            AttributeState    @default(UNKNOWN)
+  wifi             AttributeState    @default(UNKNOWN)
+  outdoorSeating   AttributeState    @default(UNKNOWN)
+  accessible       AttributeState    @default(UNKNOWN)
+  memberships      CafeMembership[]
+  categories       MenuCategory[]
+  items            MenuItem[]
+  orders           Order[]
+  carts            Cart[]
+  openingHours     CafeOpeningHour[]
+  closures         CafeClosure[]
+  createdAt        DateTime          @default(now())
 }
 
 model PlatformGrant {
@@ -179,6 +258,34 @@ model PlatformGrant {
   user   User               @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, role])
+}
+
+model PlatformPermission {
+  id          String                 @id @default(cuid())
+  userId      String
+  permission  PlatformPermissionCode
+  grantedById String
+  grantedAt   DateTime               @default(now())
+  revokedAt   DateTime?
+  user        User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, permission])
+  @@index([permission, revokedAt])
+}
+
+model AccountApplication {
+  id             String               @id @default(cuid())
+  userId         String               @unique
+  requestedRole  RequestedAccountRole
+  status         ApprovalStatus       @default(PENDING)
+  decidedById    String?
+  decidedAt      DateTime?
+  decisionReason String?
+  createdAt      DateTime             @default(now())
+  updatedAt      DateTime             @updatedAt
+  user           User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, requestedRole])
 }
 
 model CafeMembership {
@@ -280,25 +387,31 @@ model ModifierOption {
 }
 
 model Order {
-  id             String        @id @default(cuid())
-  cafeId         String
-  customerId     String
-  idempotencyKey String
-  status         OrderStatus   @default(PENDING)
-  paymentStatus  PaymentStatus @default(UNPAID)
-  paymentMethod  PaymentMethod @default(PAY_AT_PICKUP)
-  currency       String        @default("IRR")
-  subtotalMinor  Int
-  totalMinor     Int
-  note           String        @default("")
-  cafe           Cafe          @relation(fields: [cafeId], references: [id])
-  customer       User          @relation(fields: [customerId], references: [id])
-  lines          OrderLine[]
-  events         OrderEvent[]
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  id                 String        @id @default(cuid())
+  cafeId             String
+  customerId         String
+  cartId             String?
+  cartRevision       Int?
+  idempotencyKey     String
+  requestFingerprint String?
+  status             OrderStatus   @default(PENDING)
+  paymentStatus      PaymentStatus @default(UNPAID)
+  paymentMethod      PaymentMethod @default(PAY_AT_PICKUP)
+  currency           String        @default("IRR")
+  subtotalMinor      Int
+  totalMinor         Int
+  note               String        @default("")
+  cafe               Cafe          @relation(fields: [cafeId], references: [id])
+  customer           User          @relation(fields: [customerId], references: [id])
+  cart               Cart?         @relation(fields: [cartId], references: [id], onDelete: SetNull)
+  lines              OrderLine[]
+  events             OrderEvent[]
+  payment            Payment?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
 
   @@unique([customerId, idempotencyKey])
+  @@unique([cartId, cartRevision])
   @@index([cafeId, status, createdAt])
   @@index([customerId, createdAt])
 }
@@ -311,9 +424,64 @@ model OrderLine {
   quantity       Int
   unitPriceMinor Int
   lineTotalMinor Int
+  currency       String    @default("IRR")
   modifiers      Json
   order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   menuItem       MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+}
+
+model Cart {
+  id           String    @id @default(cuid())
+  userId       String    @unique
+  cafeId       String
+  revision     Int       @default(1)
+  lines        Json
+  checkedOutAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cafe         Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  orders       Order[]
+
+  @@index([cafeId, updatedAt])
+}
+
+model CafeOpeningHour {
+  id          String @id @default(cuid())
+  cafeId      String
+  dayOfWeek   Int
+  openMinute  Int
+  closeMinute Int
+  cafe        Cafe   @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@unique([cafeId, dayOfWeek])
+}
+
+model CafeClosure {
+  id       String   @id @default(cuid())
+  cafeId   String
+  startsAt DateTime
+  endsAt   DateTime
+  reason   String   @default("")
+  cafe     Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, startsAt, endsAt])
+}
+
+model Payment {
+  id          String        @id @default(cuid())
+  orderId     String        @unique
+  amountMinor Int
+  currency    String
+  status      PaymentStatus @default(UNPAID)
+  method      PaymentMethod @default(PAY_AT_PICKUP)
+  settledById String?
+  settledAt   DateTime?
+  createdAt   DateTime      @default(now())
+  order       Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  settledBy   User?         @relation("PaymentSettlement", fields: [settledById], references: [id], onDelete: SetNull)
+
+  @@index([settledById, settledAt])
 }
 
 model OrderEvent {
@@ -342,6 +510,38 @@ model CafeAuditLog {
   createdAt    DateTime @default(now())
 
   @@index([actorId, createdAt])
+}
+
+model AuditLog {
+  id         String       @id @default(cuid())
+  actorId    String
+  action     String
+  targetType String
+  targetId   String
+  reason     String       @default("")
+  outcome    AuditOutcome @default(SUCCEEDED)
+  details    Json
+  createdAt  DateTime     @default(now())
+
+  @@index([actorId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetType, targetId, createdAt])
+}
+
+model ModerationReport {
+  id             String                 @id @default(cuid())
+  reporterId     String?
+  targetType     String
+  targetId       String
+  description    String
+  status         ModerationReportStatus @default(OPEN)
+  reviewedById   String?
+  reviewedAt     DateTime?
+  decisionReason String?
+  createdAt      DateTime               @default(now())
+
+  @@index([status, createdAt])
+  @@index([targetType, targetId])
 }
 
 model AuthRateLimit {

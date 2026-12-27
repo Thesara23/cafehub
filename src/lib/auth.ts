@@ -3,6 +3,8 @@ import { identityService } from "@/lib/identity/service";
 
 const cookieName = "cafehub_session";
 const pendingTwoFactorCookieName = "cafehub_pending_2fa";
+const pendingGoogleSignupCookieName = "cafehub_pending_google_signup";
+const googleSignupModeCookieName = "cafehub_google_signup_mode";
 const cookieOptions = {
   httpOnly: true,
   sameSite: "lax" as const,
@@ -11,6 +13,7 @@ const cookieOptions = {
   maxAge: 604800,
 };
 const pendingTwoFactorCookieOptions = { ...cookieOptions, maxAge: 300 };
+const pendingGoogleSignupCookieOptions = { ...cookieOptions, maxAge: 600 };
 
 async function tokenFor(request?: Request) {
   const header = request?.headers.get("authorization");
@@ -56,4 +59,29 @@ export async function pendingTwoFactorCookie(request?: Request) {
 
 export async function clearPendingTwoFactorCookie() {
   (await cookies()).delete(pendingTwoFactorCookieName);
+}
+
+export async function setPendingGoogleSignupCookie(token: string) {
+  (await cookies()).set(pendingGoogleSignupCookieName, token, pendingGoogleSignupCookieOptions);
+}
+
+export async function pendingGoogleSignupCookie(request?: Request) {
+  if (request) return request.headers.get("cookie")?.split(";").map(value => value.trim()).find(value => value.startsWith(pendingGoogleSignupCookieName + "="))?.slice(pendingGoogleSignupCookieName.length + 1);
+  return (await cookies()).get(pendingGoogleSignupCookieName)?.value;
+}
+
+export async function clearPendingGoogleSignupCookie() {
+  (await cookies()).delete(pendingGoogleSignupCookieName);
+}
+
+export async function setGoogleSignupModeCookie(mode: "register") {
+  (await cookies()).set(googleSignupModeCookieName, mode, pendingGoogleSignupCookieOptions);
+}
+
+export function googleSignupModeFromRequest(request: Request) {
+  return request.headers.get("cookie")?.split(";").map(value => value.trim()).find(value => value.startsWith(googleSignupModeCookieName + "="))?.slice(googleSignupModeCookieName.length + 1) === "register" ? "register" : "login";
+}
+
+export async function clearGoogleSignupModeCookie() {
+  (await cookies()).delete(googleSignupModeCookieName);
 }

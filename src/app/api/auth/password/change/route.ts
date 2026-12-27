@@ -10,6 +10,7 @@ export async function POST(request: Request) {
   try {
     const user = await currentUser(request);
     if (!user) return NextResponse.json({ error: "Sign in required." }, { status: 401 });
+    if (user.approvalStatus === "REJECTED") return NextResponse.json({ error: "APPROVAL_REJECTED", code: "APPROVAL_REJECTED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
     const body = await readAuthBody(request);
     await limitAuth(request, user.email);
     const parsed = schema.safeParse(body);

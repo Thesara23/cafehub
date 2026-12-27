@@ -4,6 +4,8 @@ import { PrismaClient } from "@prisma/client";
 import { requireTestDatabase } from "./environment";
 requireTestDatabase();
 const sent = vi.hoisted(() => [] as string[]);
+const cookieJar = vi.hoisted(() => new Map<string, string>());
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => cookieJar.has(name) ? { value: cookieJar.get(name) } : undefined, set: (name: string, value: string) => cookieJar.set(name, value), delete: (name: string) => cookieJar.delete(name) }) }));
 vi.mock("./identity/email-sender", () => ({ createEmailSender: () => ({
   sendVerification: async () => {},
   sendPasswordReset: async ({ email }: { email: string }) => { sent.push(email); },
@@ -18,13 +20,13 @@ const request = (path: string, body: unknown) => new Request("http://localhost:3
   method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
 });
 const email = () => randomUUID() + "@identity-fix.test";
-beforeEach(async () => { sent.length = 0; await db.authRateLimit.deleteMany(); });
+beforeEach(async () => { sent.length = 0; cookieJar.clear(); await db.authRateLimit.deleteMany(); });
 afterAll(() => db.$disconnect());
 
 describe("Phase 2A browser-facing regression routes", () => {
   it("returns a generic 409 for case-variant duplicate registration without creating another account", async () => {
     const account = email();
-    const body = { name: "Case regression", email: account.toUpperCase(), password: "Fixture-password-case-2034" };
+    const body = { name: "Case regression", email: account.toUpperCase(), password: "Fixture-password-case-2034", requestedRole: "CUSTOMER" };
     expect((await register(request("register", body))).status).toBe(202);
     const duplicate = await register(request("register", { ...body, email: account }));
     expect(duplicate.status).toBe(409);

@@ -5,7 +5,7 @@ export const amenities = [
   ["outdoorSeating", "Outdoor seating"], ["accessible", "Accessible"],
 ] as const;
 
-const publicCafe = { published: true, verified: true };
+const publicCafe = { published: true, verified: true, suspendedAt: null };
 const summary = {
   id: true, slug: true, name: true, description: true, address: true, city: true,
   latitude: true, longitude: true, quiet: true, wifi: true, outdoorSeating: true, accessible: true,
@@ -39,7 +39,7 @@ export function getPublicMenu(slug: string) {
             where: { available: true },
             orderBy: { name: "asc" },
             select: {
-              id: true, name: true, description: true, priceMinor: true,
+              id: true, name: true, description: true, priceMinor: true, currency: true,
               modifierGroups: {
                 select: {
                   id: true, name: true, required: true, minSelect: true, maxSelect: true,

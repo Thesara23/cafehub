@@ -1,9 +1,11 @@
 import type { Prisma, Role } from "@prisma/client";
 import { currentUser } from "@/lib/auth";
 import { identityRepository } from "@/lib/identity/repository";
+import { platformAdminRepository } from "@/lib/platform-admin/repository";
+import { platformPermissionCodes, type PlatformPermission } from "@/lib/platform-admin/permissions";
+import { accountApprovalService } from "@/lib/account-approval/service";
 
 export type AuthorizationAction =
-  | "platform.admin"
   | "cafe.manage"
   | "cafe.staff.manage"
   | "cafe.orders.read"
@@ -24,13 +26,25 @@ export class AuthorizationError extends Error {
   constructor(public readonly status: 401 | 403 | 404, public readonly code: string) { super(code); }
 }
 
-export async function authorizationGuard(request: Request | undefined, action: AuthorizationAction, cafeId?: string, resourceOwnerId?: string) {
+export async function requireApprovedUser(request?: Request) {
   const actor = await currentUser(request);
   if (!actor) throw new AuthorizationError(401, "SIGN_IN_REQUIRED");
-  if (action === "platform.admin") {
-    if (actor.platformRole !== "ADMIN") throw new AuthorizationError(403, "PLATFORM_ADMIN_REQUIRED");
-    return { actor, memberships: [] };
+  if (actor.approvalStatus === "PENDING") throw new AuthorizationError(403, "APPROVAL_PENDING");
+  if (actor.approvalStatus === "REJECTED") throw new AuthorizationError(403, "APPROVAL_REJECTED");
+  return actor;
+}
+
+export async function requireRequestedRole(request: Request | undefined, requestedRole: "CUSTOMER" | "CAFE_OWNER") {
+  const actor = await requireApprovedUser(request);
+  const application = await accountApprovalService.requestedRole(actor.id);
+  if (application && (application.status !== "APPROVED" || application.requestedRole !== requestedRole)) {
+    throw new AuthorizationError(403, "REQUESTED_ROLE_REQUIRED");
   }
+  return actor;
+}
+
+export async function authorizationGuard(request: Request | undefined, action: AuthorizationAction, cafeId?: string, resourceOwnerId?: string) {
+  const actor = await requireApprovedUser(request);
   if (resourceOwnerId === actor.id && action === "cafe.orders.read") return { actor, memberships: [] };
 
   const allowedRoles = cafeRoles[action] ?? [];
@@ -42,6 +56,14 @@ export async function authorizationGuard(request: Request | undefined, action: A
     throw new AuthorizationError(404, "RESOURCE_NOT_FOUND");
   }
   return { actor, memberships };
+}
+
+export async function requirePlatformPermission(request: Request | undefined, permission: PlatformPermission) {
+  const actor = await requireApprovedUser(request);
+  if (actor.platformRole !== "ADMIN" || !await platformAdminRepository.hasPermission(actor.id, platformPermissionCodes[permission])) {
+    throw new AuthorizationError(403, "PLATFORM_PERMISSION_REQUIRED");
+  }
+  return { actor, permission };
 }
 
 export async function requireMembership(actorId: string, cafeId: string, roles: Role[]) {

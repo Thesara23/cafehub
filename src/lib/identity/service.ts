@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { identityRepository } from "./repository";
+import type { RequestedAccountRole } from "@prisma/client";
 import { createEmailSender, type EmailSender } from "./email-sender";
 import { hashOpaqueToken, hashPassword, isStrongPassword, newOpaqueToken, verifyPassword } from "./crypto";
 
@@ -8,7 +9,7 @@ const VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 export class IdentityError extends Error {
-  constructor(public readonly code: "WEAK_PASSWORD" | "INVALID_CREDENTIALS" | "SESSION_CHANGED" | "DUPLICATE_EMAIL") {
+  constructor(public readonly code: "WEAK_PASSWORD" | "INVALID_CREDENTIALS" | "SESSION_CHANGED" | "DUPLICATE_EMAIL" | "INVALID_REQUESTED_ROLE") {
     super(code);
   }
 }
@@ -27,13 +28,14 @@ export function createIdentityService(options: {
   const now = options.now ?? (() => new Date());
 
   return {
-    async register(input: { name: string; email: string; password: string }) {
+    async register(input: { name: string; email: string; password: string; requestedRole: RequestedAccountRole }) {
+      if (input.requestedRole !== "CUSTOMER" && input.requestedRole !== "CAFE_OWNER") throw new IdentityError("INVALID_REQUESTED_ROLE");
       if (!isStrongPassword(input.password)) throw new IdentityError("WEAK_PASSWORD");
       const email = input.email.trim().toLowerCase();
       const passwordHash = await hashPassword(input.password);
       let user;
       try {
-        user = await repository.createUser({ name: input.name.trim(), email, passwordHash });
+        user = await repository.createUser({ name: input.name.trim(), email, passwordHash, requestedRole: input.requestedRole });
       } catch (error) {
         if (uniqueConstraint(error)) throw new IdentityError("DUPLICATE_EMAIL");
         throw error;
@@ -42,18 +44,19 @@ export function createIdentityService(options: {
       const issuedAt = now();
       await repository.issueEmailVerification(user.id, hashOpaqueToken(token), new Date(issuedAt.getTime() + VERIFICATION_TTL_MS), issuedAt);
       await emailSender.sendVerification({ email: user.email, name: user.name, token });
+      return user;
     },
 
     async login(emailInput: string, password: string) {
       const email = emailInput.trim().toLowerCase();
       const user = await repository.findUserByEmail(email);
       const verified = await verifyPassword(password, user?.passwordHash ?? null);
-      if (!user?.passwordHash || !verified) return null;
+      if (!user?.passwordHash || !verified || user.suspendedAt) return null;
       if (user.passwordHash.startsWith("$2")) {
         const passwordHash = await hashPassword(password);
         await repository.upgradePasswordHash(user.id, user.passwordHash, passwordHash);
       }
-      return { id: user.id, name: user.name, email: user.email, emailVerifiedAt: user.emailVerifiedAt, platformRole: user.platformRole };
+      return { id: user.id, name: user.name, email: user.email, emailVerifiedAt: user.emailVerifiedAt, platformRole: user.platformRole, approvalStatus: user.approvalStatus };
     },
 
     async createSession(userId: string) {
@@ -66,8 +69,8 @@ export function createIdentityService(options: {
     async currentSession(token: string) {
       const session = await repository.findSession(hashOpaqueToken(token));
       if (!session || session.revokedAt || session.expiresAt <= now() || session.sessionVersion !== session.user.sessionVersion) return null;
-      const { id, name, email, emailVerifiedAt, platformRole } = session.user;
-      return { id, name, email, emailVerifiedAt, platformRole };
+      const { id, name, email, emailVerifiedAt, platformRole, approvalStatus } = session.user;
+      return { id, name, email, emailVerifiedAt, platformRole, approvalStatus };
     },
 
     async revokeAllSessions(userId: string) {

@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
-import { currentUser } from "@/lib/auth";
+import { AuthorizationError, requireApprovedUser } from "@/lib/access";
 import { AuthRequestError, limitAuth } from "@/lib/auth-request";
 import { identityExtrasService } from "@/lib/identity/extras-service";
 const message = "If this account can be deleted, confirmation instructions will be sent.";
 export async function POST(request: Request) {
   try {
-    const user = await currentUser(request);
-    if (!user) return NextResponse.json({ message }, { status: 200 });
+    let user;
+    try { user = await requireApprovedUser(request); }
+    catch (error) {
+      if (error instanceof AuthorizationError && (error.code === "APPROVAL_PENDING" || error.code === "APPROVAL_REJECTED")) return NextResponse.json({ error: error.code, code: error.code }, { status: 403 });
+      return NextResponse.json({ message }, { status: 200 });
+    }
     await limitAuth(request, user.email);
     await identityExtrasService.requestAccountDeletion(user);
     return NextResponse.json({ message }, { status: 200, headers: { "Cache-Control": "no-store" } });

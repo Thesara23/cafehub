@@ -5,5 +5,6 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   outputFileTracingRoot: projectRoot,
   turbopack: { root: projectRoot },
+  experimental: { authInterrupts: true },
 };
 export default nextConfig;

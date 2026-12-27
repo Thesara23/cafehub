@@ -1,7 +1,46 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { currentUser } from "@/lib/auth";
-import { createPickupOrder, quoteCart, DomainError } from "@/lib/orders";
-const line=z.object({itemId:z.string().min(1),quantity:z.number().int().min(1).max(20),modifiers:z.array(z.string()).max(20)});
-const schema=z.object({action:z.enum(["quote","create"]),cafeId:z.string().min(1),lines:z.array(line).min(1).max(30),idempotencyKey:z.string().max(100).optional(),expectedTotal:z.number().int().nonnegative().optional(),note:z.string().max(500).optional()});
-export async function POST(req:Request){const user=await currentUser(req);if(!user)return NextResponse.json({error:"Sign in to place an order."},{status:401});const parsed=schema.safeParse(await req.json().catch(()=>null));if(!parsed.success)return NextResponse.json({error:"Order details are invalid."},{status:400});try{const {action,cafeId,lines}=parsed.data;if(action==="quote"){const quote=await quoteCart(cafeId,lines);return NextResponse.json({total:quote.total,subtotal:quote.subtotal,lines:quote.lines})}if(!parsed.data.idempotencyKey||parsed.data.expectedTotal===undefined)return NextResponse.json({error:"Review the order total before checkout."},{status:400});const order=await createPickupOrder(user.id,{cafeId,lines,idempotencyKey:parsed.data.idempotencyKey,expectedTotal:parsed.data.expectedTotal,note:parsed.data.note});return NextResponse.json({id:order.id,status:order.status},{status:201})}catch(e){if(e instanceof DomainError)return NextResponse.json({error:e.message,code:e.code,details:e.details},{status:e.code==="PRICE_CHANGED"||e.code==="AVAILABILITY_CHANGED"?409:400});throw e}}
+import { AuthorizationError, requireRequestedRole } from "@/lib/access";
+import { createOrderFromCart, DomainError, quoteCart, readCart, saveCart } from "@/lib/orders";
+
+const line = z.object({ itemId: z.string().min(1), quantity: z.number().int().min(1).max(20), modifiers: z.array(z.string()).max(20) });
+const cartInput = z.object({ action: z.literal("cart"), cafeId: z.string().min(1), lines: z.array(line).max(30) });
+const quoteInput = z.object({ action: z.literal("quote"), cafeId: z.string().min(1), lines: z.array(line).min(1).max(30) });
+const checkoutInput = z.object({ action: z.literal("create"), cartRevision: z.number().int().positive(), quoteHash: z.string().regex(/^[a-f0-9]{64}$/), idempotencyKey: z.string().max(100).optional(), note: z.string().max(500).optional() });
+const schema = z.discriminatedUnion("action", [cartInput, quoteInput, checkoutInput]);
+const conflictCodes = new Set(["PRICE_CHANGED", "AVAILABILITY_CHANGED", "CONFLICT", "IDEMPOTENCY_CONFLICT", "CART_CHANGED", "PICKUP_CLOSED"]);
+
+export async function GET(request: Request) {
+  let user;
+  try { user = await requireRequestedRole(request, "CUSTOMER"); }
+  catch (error) { if (error instanceof AuthorizationError) return NextResponse.json({ error: error.code, code: error.code }, { status: error.status }); throw error; }
+  try {
+    return NextResponse.json({ cart: await readCart(user.id) });
+  } catch (error) {
+    if (error instanceof DomainError) return NextResponse.json({ error: error.message, code: error.code, details: error.details }, { status: conflictCodes.has(error.code) ? 409 : 400 });
+    throw error;
+  }
+}
+
+export async function POST(request: Request) {
+  let user;
+  try { user = await requireRequestedRole(request, "CUSTOMER"); }
+  catch (error) { if (error instanceof AuthorizationError) return NextResponse.json({ error: error.code, code: error.code }, { status: error.status }); throw error; }
+  const parsed = schema.safeParse(await request.json().catch(() => null));
+  if (!parsed.success) return NextResponse.json({ error: "Order details are invalid." }, { status: 400 });
+  try {
+    if (parsed.data.action === "quote") return NextResponse.json(await quoteCart(parsed.data.cafeId, parsed.data.lines));
+    if (parsed.data.action === "cart") return NextResponse.json(await saveCart(user.id, parsed.data));
+    const headerKey = request.headers.get("idempotency-key") ?? undefined;
+    const order = await createOrderFromCart(user.id, {
+      cartRevision: parsed.data.cartRevision,
+      expectedQuoteHash: parsed.data.quoteHash,
+      idempotencyKey: headerKey ?? parsed.data.idempotencyKey,
+      note: parsed.data.note,
+    });
+    return NextResponse.json({ id: order.id, status: order.status }, { status: 201 });
+  } catch (error) {
+    if (error instanceof DomainError) return NextResponse.json({ error: error.message, code: error.code, details: error.details }, { status: conflictCodes.has(error.code) ? 409 : 400 });
+    throw error;
+  }
+}

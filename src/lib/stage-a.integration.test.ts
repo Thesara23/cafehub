@@ -22,7 +22,7 @@ afterAll(() => db.$disconnect());
 describe("Stage A auth and transport", () => {
   it("register login logout revokes copied cookie and bearer", async () => {
     const email = randomUUID() + "@test.invalid", secret = password();
-    expect((await register(request("/register", { name: "Test", email, password: secret }))).status).toBe(202);
+    expect((await register(request("/register", { name: "Test", email, password: secret, requestedRole: "CUSTOMER" }))).status).toBe(202);
     const user = await db.user.findUniqueOrThrow({ where: { email } });
     expect(user.passwordHash).not.toBe(secret);
     expect((await login(request("/login", { email, password: secret }))).status).toBe(200);
@@ -58,12 +58,13 @@ describe("Stage A auth and transport", () => {
   });
   it.each(["OWNER", "KITCHEN", "WAITER", "MANAGER", "CUSTOMER", "USER", "ADMIN"])("cookie and bearer route matrix for %s", async role => {
     const user = await db.user.create({ data: { name: role, email: randomUUID() + "@test.invalid", passwordHash: "fixture", ...(role === "ADMIN" ? { platformRole: "ADMIN" } : {}) } });
+    if (role === "ADMIN") await db.platformPermission.create({ data: { userId: user.id, permission: "CAFES_VERIFY", grantedById: "stage-a-test" } });
     const cafe = await db.cafe.create({ data: { slug: randomUUID(), name: "Test", city: "Test", address: "Test" } });
     if (["OWNER", "KITCHEN", "WAITER", "MANAGER"].includes(role)) await db.cafeMembership.create({ data: { userId: user.id, cafeId: cafe.id, role: role as "OWNER" | "KITCHEN" | "WAITER" | "MANAGER" } });
     const token = await createSessionToken(user.id), params = { params: Promise.resolve({ id: cafe.id }) };
     for (const headers of ([{ authorization: "Bearer " + token }, { cookie: "cafehub_session=" + token }] as Record<string, string>[])) {
       expect((await manage(request("/manage", { action: "newCategory", name: "Test" }, headers), params)).status).toBe(["OWNER", "MANAGER"].includes(role) ? 201 : ["KITCHEN", "WAITER"].includes(role) ? 403 : 404);
-      expect((await verify(request("/verify", { verified: true }, headers), params)).status).toBe(role === "ADMIN" ? 200 : 403);
+      expect((await verify(request("/verify", { action: "verify", reason: "Stage A verification fixture." }, headers), params)).status).toBe(role === "ADMIN" ? 200 : 403);
       expect((await staff(request("/staff", undefined, headers))).status).toBe(["OWNER", "KITCHEN", "MANAGER"].includes(role) ? 200 : role === "WAITER" ? 403 : 404);
     }
   });

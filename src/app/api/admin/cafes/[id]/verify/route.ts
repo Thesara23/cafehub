@@ -1,31 +1,28 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { authorizationGuard, AuthorizationError } from "@/lib/access";
-import { prisma } from "@/lib/prisma";
+import { requirePlatformPermission } from "@/lib/access";
+import { platformAdminHttpError } from "@/lib/platform-admin/http";
+import { platformAdminService } from "@/lib/platform-admin/service";
 
-const schema = z.object({ verified: z.boolean() });
+const schema = z.object({ action: z.enum(["verify", "reject", "suspend", "restore"]), reason: z.string().trim().min(10).max(1000) }).strict();
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  let actor;
-  try { ({ actor } = await authorizationGuard(req, "platform.admin")); }
+  let actorId: string;
+  try { ({ actor: { id: actorId } } = await requirePlatformPermission(req, "cafes.verify")); }
   catch (error) {
-    if (error instanceof AuthorizationError) return NextResponse.json({ error: "Platform admin access required." }, { status: error.status });
+    const response = platformAdminHttpError(error);
+    if (response) return response;
     throw error;
   }
-  const parsed = schema.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "Verification action is invalid." }, { status: 400 });
   const { id } = await params;
-  const cafe = await prisma.cafe.findUnique({ where: { id }, select: { id: true, verified: true } });
-  if (!cafe) return NextResponse.json({ error: "Café not found." }, { status: 404 });
-  if (cafe.verified === parsed.data.verified) return NextResponse.json({ ok: true });
-  try {
-    await prisma.$transaction(async tx => {
-      const changed = await tx.cafe.updateMany({ where: { id, verified: cafe.verified }, data: { verified: parsed.data.verified } });
-      if (!changed.count) throw new Error("VERIFICATION_CONFLICT");
-      await tx.cafeAuditLog.create({ data: { actorId: actor.id, cafeId: id, action: parsed.data.verified ? "CAFE_VERIFIED" : "CAFE_VERIFICATION_REVOKED", resourceType: "Cafe", resourceId: id, details: { before: cafe.verified, after: parsed.data.verified } } });
-    }, { isolationLevel: "Serializable" });
-  } catch (error) {
-    if (error instanceof Error && error.message === "VERIFICATION_CONFLICT") return NextResponse.json({ error: "Verification changed; refresh and try again." }, { status: 409 });
-    throw error;
+  const parsed = schema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) {
+    await platformAdminService.recordRejectedAction(actorId, "CAFE_ACTION", "Cafe", id, null);
+    return NextResponse.json({ error: "Choose an action and enter a reason of at least 10 characters." }, { status: 400 });
   }
-  return NextResponse.json({ ok: true });
+  const cafe = await platformAdminService.setCafeStatus(actorId, id, parsed.data.action, parsed.data.reason);
+  if (!cafe) {
+    await platformAdminService.recordRejectedAction(actorId, "CAFE_ACTION", "Cafe", id, parsed.data.reason);
+    return NextResponse.json({ error: "Café not found." }, { status: 404 });
+  }
+  return NextResponse.json({ ok: true, cafe });
 }

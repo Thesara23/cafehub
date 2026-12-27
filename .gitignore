@@ -10,6 +10,8 @@ work/
 mobile/.expo/
 mobile/dist/
 outputs/*.zip
+outputs/
 dev-mail/
+uploads/
 
 next-env.d.ts

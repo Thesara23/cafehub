@@ -35,17 +35,19 @@ describe("development email outbox", () => {
     await sender.sendVerification(messages[0]);
     await sender.sendPasswordReset(messages[1]);
     await sender.sendAccountDeletion(messages[2]);
+    await sender.sendApplicationDecision({ email: "owner@example.test", name: "Owner", requestedRole: "CAFE_OWNER", decision: "REJECTED", reason: "The submitted details need review." });
 
     const lines = (await readFile(outboxPath, "utf8")).trim().split(/\r?\n/);
     const entries = lines.map(line => JSON.parse(line) as { timestamp: string; recipient: string; subject: string; purpose: string; link: string });
-    expect(entries).toHaveLength(3);
-    expect(entries.map(entry => entry.purpose)).toEqual(["verify-email", "password-reset", "delete-account"]);
-    expect(entries.map(entry => entry.recipient)).toEqual(messages.map(message => message.email));
-    expect(entries.every((entry, index) => entry.link.endsWith(`token=${messages[index].token}`))).toBe(true);
+    expect(entries).toHaveLength(4);
+    expect(entries.map(entry => entry.purpose)).toEqual(["verify-email", "password-reset", "delete-account", "application-review"]);
+    expect(entries.map(entry => entry.recipient)).toEqual([...messages.map(message => message.email), "owner@example.test"]);
+    expect(entries.slice(0, messages.length).every((entry, index) => entry.link.endsWith(`token=${messages[index].token}`))).toBe(true);
     expect(entries.every(entry => Number.isFinite(Date.parse(entry.timestamp)) && new Date(entry.timestamp).toISOString() === entry.timestamp)).toBe(true);
 
     const consoleOutput = JSON.stringify(logger.mock.calls);
-    expect(logger).toHaveBeenCalledTimes(3);
+    expect(logger).toHaveBeenCalledTimes(4);
+    expect(entries[3]).toMatchObject({ recipient: "owner@example.test", link: "http://localhost:3000/approval-status", body: expect.stringContaining("The submitted details need review.") });
     expect(messages.every(message => !consoleOutput.includes(message.token))).toBe(true);
     expect(messages.every(message => consoleOutput.includes(`[REDACTED:${message.token.slice(-6)}]`))).toBe(true);
   });

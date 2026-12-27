@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     });
     return NextResponse.json(orders);
   } catch (error) {
-    if (error instanceof AuthorizationError) return NextResponse.json({ error: "Staff access required." }, { status: error.status });
+    if (error instanceof AuthorizationError) return NextResponse.json({ error: error.code === "APPROVAL_PENDING" || error.code === "APPROVAL_REJECTED" ? error.code : "Staff access required.", code: error.code }, { status: error.status });
     throw error;
   }
 }

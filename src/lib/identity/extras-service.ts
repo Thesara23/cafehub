@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createEmailSender, type EmailSender } from "./email-sender";
 import { identityExtrasRepository } from "./extras-repository";
 import { decryptIdentitySecret, encryptIdentitySecret, encodeBase32, hashOpaqueToken, isStrongPassword, matchingTotpCounter, newOpaqueToken, verifyPassword } from "./crypto";
+import { createStorageAdapter } from "@/lib/storage";
 
 const PENDING_TTL = 5 * 60_000;
 const SESSION_TTL = 7 * 24 * 60 * 60_000;
@@ -49,7 +50,7 @@ export function createIdentityExtrasService(options: { emailSender?: EmailSender
         ? await identityExtrasRepository.completePendingWithTotp(pending.id, pending.userId, counter, session, issuedAt)
         : await identityExtrasRepository.completePendingWithRecovery(pending.id, pending.userId, hashOpaqueToken(normalizedRecoveryCode(code)), session, issuedAt);
       if (!success) throw new IdentityExtrasError(counter !== null ? "INVALID_CODE" : "INVALID_CHALLENGE");
-      return { token: sessionToken, user: { id: pending.user.id, name: pending.user.name, email: pending.user.email } };
+      return { token: sessionToken, user: { id: pending.user.id, name: pending.user.name, email: pending.user.email, approvalStatus: pending.user.approvalStatus } };
     },
     async setupTwoFactor(userId: string) {
       const user = await identityExtrasRepository.userForTwoFactor(userId);
@@ -96,6 +97,7 @@ export function createIdentityExtrasService(options: { emailSender?: EmailSender
       const result = await identityExtrasRepository.deleteAccountWithToken(hashOpaqueToken(token), now());
       if (result.result === "sole-owner") throw new IdentityExtrasError("SOLE_OWNER", result.cafes);
       if (result.result !== "deleted") throw new IdentityExtrasError("DELETION_INVALID");
+      if (result.avatarStorageKey) await createStorageAdapter().delete(result.avatarStorageKey);
     },
     async exportOwnData(userId: string) {
       const time = now();

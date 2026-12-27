@@ -17,7 +17,7 @@ interface GoogleIdTokenVerifier {
 }
 
 export class GoogleOAuthError extends Error {
-  constructor(public readonly code: "NOT_CONFIGURED" | "INVALID_STATE" | "TOKEN_EXCHANGE" | "INVALID_ID_TOKEN" | "ACCOUNT_LINK_REQUIRED" | "EMAIL_UNVERIFIED" | "IDENTITY_ALREADY_LINKED") { super(code); }
+  constructor(public readonly code: "NOT_CONFIGURED" | "INVALID_STATE" | "TOKEN_EXCHANGE" | "INVALID_ID_TOKEN" | "ACCOUNT_LINK_REQUIRED" | "EMAIL_UNVERIFIED" | "IDENTITY_ALREADY_LINKED" | "PENDING_SIGNUP_INVALID" | "INVALID_REQUESTED_ROLE") { super(code); }
 }
 
 export function googleOAuthConfig(env: NodeJS.ProcessEnv = process.env) {
@@ -213,13 +213,9 @@ export function createGoogleOAuthService(options: OAuthOptions = {}) {
     const linked = await identityExtrasRepository.findGoogleIdentity(claims.sub!);
     if (linked) return { user: linked.user, linked: true };
     if (await identityExtrasRepository.findUserByEmail(email)) throw new GoogleOAuthError(claims.email_verified === true ? "ACCOUNT_LINK_REQUIRED" : "EMAIL_UNVERIFIED");
-    try {
-      const user = await identityExtrasRepository.createGoogleUser({ name: claims.name?.trim() || email, email, emailVerifiedAt: claims.email_verified === true ? new Date(now()) : null, subject: claims.sub!, passwordHash: `!google$${hashOpaqueToken(newOpaqueToken())}` });
-      return { user, linked: false };
-    } catch (error) {
-      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new GoogleOAuthError(claims.email_verified === true ? "ACCOUNT_LINK_REQUIRED" : "EMAIL_UNVERIFIED");
-      throw error;
-    }
+    const pendingToken = newOpaqueToken();
+    await identityExtrasRepository.createPendingGoogleSignup({ tokenHash: hashOpaqueToken(pendingToken), name: claims.name?.trim() || email, email, emailVerifiedAt: claims.email_verified === true ? new Date(now()) : null, googleSubject: claims.sub!, expiresAt: new Date(now() + 10 * 60_000) });
+    return { pendingToken, linked: false };
   }
 
   async function link(code: string, state: string, sessionUserId: string) {
@@ -263,16 +259,26 @@ export function createGoogleOAuthService(options: OAuthOptions = {}) {
     const linked = await identityExtrasRepository.findGoogleIdentity(claims.sub!);
     if (linked) return { user: linked.user, purpose: "SIGN_IN" as const };
     if (await identityExtrasRepository.findUserByEmail(email)) throw new GoogleOAuthError(claims.email_verified === true ? "ACCOUNT_LINK_REQUIRED" : "EMAIL_UNVERIFIED");
+    const pendingToken = newOpaqueToken();
+    await identityExtrasRepository.createPendingGoogleSignup({ tokenHash: hashOpaqueToken(pendingToken), name: claims.name?.trim() || email, email, emailVerifiedAt: claims.email_verified === true ? new Date(now()) : null, googleSubject: claims.sub!, expiresAt: new Date(now() + 10 * 60_000) });
+    return { user: { id: "pending-google-signup", name: claims.name?.trim() || email, email, emailVerifiedAt: claims.email_verified === true ? new Date(now()) : null, platformRole: "USER" as const, approvalStatus: "PENDING" as const }, pendingToken, purpose: "SIGN_UP" as const };
+  }
+
+  async function completeSignup(pendingToken: string, requestedRole: "CUSTOMER" | "CAFE_OWNER") {
+    if (requestedRole !== "CUSTOMER" && requestedRole !== "CAFE_OWNER") throw new GoogleOAuthError("INVALID_REQUESTED_ROLE");
+    if (!/^[A-Za-z0-9_-]{43}$/.test(pendingToken)) throw new GoogleOAuthError("PENDING_SIGNUP_INVALID");
     try {
-      const user = await identityExtrasRepository.createGoogleUser({ name: claims.name?.trim() || email, email, emailVerifiedAt: claims.email_verified === true ? new Date(now()) : null, subject: claims.sub!, passwordHash: `!google$${hashOpaqueToken(newOpaqueToken())}` });
-      return { user, purpose: "SIGN_IN" as const };
+      const user = await identityExtrasRepository.completePendingGoogleSignup(hashOpaqueToken(pendingToken), requestedRole, `!google$${hashOpaqueToken(newOpaqueToken())}`, new Date(now()));
+      if (!user) throw new GoogleOAuthError("PENDING_SIGNUP_INVALID");
+      return user;
     } catch (error) {
-      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new GoogleOAuthError(claims.email_verified === true ? "ACCOUNT_LINK_REQUIRED" : "EMAIL_UNVERIFIED");
+      if (error instanceof GoogleOAuthError) throw error;
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") throw new GoogleOAuthError("ACCOUNT_LINK_REQUIRED");
       throw error;
     }
   }
 
-  return { start, signIn, link, complete };
+  return { start, signIn, link, complete, completeSignup };
 }
 
 export const googleOAuthService = createGoogleOAuthService();

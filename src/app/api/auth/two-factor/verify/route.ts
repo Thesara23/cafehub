@@ -13,10 +13,10 @@ export async function POST(request: Request) {
     await limitAuth(request, account);
     if (!parsed.success || !pendingToken) return NextResponse.json({ error: "Invalid verification request." }, { status: 400 });
     const result = await identityExtrasService.verifyPendingTwoFactor(pendingToken, parsed.data.code);
-    if (parsed.data.client === "mobile") return NextResponse.json({ id: result.user.id, name: result.user.name, token: result.token }, { headers: { "Cache-Control": "no-store" } });
+    if (parsed.data.client === "mobile") return NextResponse.json({ id: result.user.id, name: result.user.name, token: result.token, approvalStatus: result.user.approvalStatus }, { headers: { "Cache-Control": "no-store" } });
     await createSession(result.user.id, result.token);
     await clearPendingTwoFactorCookie();
-    return NextResponse.json({ id: result.user.id, name: result.user.name }, { headers: { "Cache-Control": "no-store" } });
+    return NextResponse.json({ id: result.user.id, name: result.user.name, approvalStatus: result.user.approvalStatus }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof AuthRequestError) return NextResponse.json({ error: error.message }, { status: error.status, ...(error.retryAfter ? { headers: { "Retry-After": String(error.retryAfter) } } : {}) });
     if (error instanceof IdentityExtrasError) return NextResponse.json({ error: "Verification failed. Check the code and try again." }, { status: 401 });

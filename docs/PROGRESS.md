@@ -8,7 +8,7 @@ Statuses require recorded gate evidence. Earlier numeric labels incorrectly call
 | 1 | DONE | VERIFICATION_STAGE_A.md: Stage A gate PASSED. |
 | 2A | DONE | CONFIG_CLEANUP.md: all pre-commit checks passed, 12 unit and 43 integration tests. |
 | 2A-fix | DONE | VERIFICATION_PHASE_2A_FIX.md: Gate PASSED for automated and live HTTP checks. |
-| 2B | IN_PROGRESS | VERIFICATION_PHASE_2B.md: automated checks passed; real Google check BLOCKED pending private GOOGLE_* settings. |
+| 2B | DONE | VERIFICATION_PHASE_2B.md: automated gate passed; owner confirmed manually: email verification, reset, deletion, TOTP, export. |
 | 3 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |
 | 4 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |
 | 5 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |
@@ -18,3 +18,8 @@ Statuses require recorded gate evidence. Earlier numeric labels incorrectly call
 | 9 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |
 | 10 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |
 | 11 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |
+
+## Phase 3 preparation
+
+- [x] **Owner account and profile section — DONE.** Profile and owner setup code passed its automated gate in `VERIFICATION_PROFILE.md`. The owner-provided existing account was repaired as platform `ADMIN`; café memberships were not changed. Phase 3 has not started.
+- [x] **Signup role approval and control panel — DONE.** `VERIFICATION_CONTROL_PANEL.md` records all six gate checks passed, 30 unit tests passed, and 158 integration tests passed with 0 skipped. Phase 3 has not started.

@@ -12,15 +12,16 @@ const palette = {
 };
 const amenities = [["quiet", "Quiet"], ["wifi", "Wi-Fi"], ["outdoorSeating", "Outdoor"], ["accessible", "Accessible"]];
 const statusLabels = { PENDING: "Awaiting acceptance", ACCEPTED: "Accepted", PREPARING: "Preparing", READY: "Ready for pickup", COMPLETED: "Picked up", REJECTED: "Rejected", CANCELLED: "Cancelled" };
-const money = amount => `${new Intl.NumberFormat().format(amount)} IRR`;
+const money = (amount, currency = "IRR") => `${new Intl.NumberFormat().format(amount)} ${currency}`;
 
-async function request(path, { session, method = "GET", body } = {}) {
+async function request(path, { session, method = "GET", body, headers = {} } = {}) {
   if (!origin) throw new Error("Set EXPO_PUBLIC_API_URL to the address of the CaféHub server.");
   const response = await fetch(origin + path, {
     method,
     headers: {
       ...(session ? { Authorization: `Bearer ${session.token}` } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}),
+      ...headers,
     },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -50,12 +51,19 @@ function CafeHub() {
   const [quote, setQuote] = useState(null);
   const [orders, setOrders] = useState([]);
   const [email, setEmail] = useState("");
+  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [authMode, setAuthMode] = useState("signin");
+  const [requestedRole, setRequestedRole] = useState("");
+  const [approvalInfo, setApprovalInfo] = useState(null);
   const [pendingToken, setPendingToken] = useState("");
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const locked = useRef(false);
+  const cartSaveTimer = useRef(null);
+  const passwordInput = useRef(null);
 
   function report(failure) {
     setError(failure.message);
@@ -89,7 +97,7 @@ function CafeHub() {
   }, []);
 
   useEffect(() => {
-    if (tab !== "Orders" || !session) return;
+    if (tab !== "Orders" || !session || session.approvalStatus && session.approvalStatus !== "APPROVED") return;
     let active = true;
     async function refresh() {
       try {
@@ -102,11 +110,48 @@ function CafeHub() {
     return () => { active = false; clearInterval(timer); };
   }, [tab, session]);
 
+  useEffect(() => {
+    if (!session) { setApprovalInfo(null); return; }
+    let active = true;
+    setApprovalInfo(undefined);
+    void request("/api/account/approval-status", { session })
+      .then(result => { if (active) setApprovalInfo(result); })
+      .catch(failure => { if (active) report(failure); });
+    return () => { active = false; };
+  }, [session]);
+
+  const canOrder = !session || (
+    session.approvalStatus === "APPROVED" && approvalInfo !== undefined &&
+    approvalInfo?.accountApplication?.requestedRole !== "CAFE_OWNER"
+  );
+
+  useEffect(() => {
+    if (!session || !menu || !canOrder) return;
+    const selected = Object.values(lines).filter(line => line.quantity > 0);
+    clearTimeout(cartSaveTimer.current);
+    cartSaveTimer.current = setTimeout(() => {
+      void request("/api/orders", { session, method: "POST", body: { action: "cart", cafeId: menu.id, lines: selected } }).catch(report);
+    }, 250);
+    return () => clearTimeout(cartSaveTimer.current);
+  }, [lines, menu, session, canOrder]);
+
   function openCafe(cafe) {
     function load() {
       void run(async () => {
         const result = await request(`/api/catalog/${encodeURIComponent(cafe.slug)}/menu`);
-        if (result.id !== menu?.id) { setLines({}); setQuote(null); }
+        if (session && canOrder) {
+          const saved = await request("/api/orders", { session });
+          if (saved.cart?.checkedOut) setTab("Orders");
+          else if (saved.cart?.cafeId === result.id) setLines(Object.fromEntries(saved.cart.lines.map(line => [line.itemId, line])));
+          else if (saved.cart?.lines?.length) {
+            Alert.alert("Replace saved cart?", "Your current cart belongs to another café.", [
+              { text: "Keep cart", style: "cancel" },
+              { text: "Start new order", onPress: () => { setLines({}); setQuote(null); setMenu(result); } },
+            ]);
+            return;
+          } else setLines({});
+        } else if (result.id !== menu?.id) setLines({});
+        setQuote(null);
         setMenu(result);
       });
     }
@@ -118,6 +163,7 @@ function CafeHub() {
   }
 
   function editLine(item, update) {
+    if (!canOrder) return;
     setQuote(null);
     setLines(current => {
       const line = current[item.id] || { itemId: item.id, quantity: 0, modifiers: [] };
@@ -127,18 +173,19 @@ function CafeHub() {
 
   function placeOrder() {
     if (!session) { setTab("Account"); return; }
+    if (!canOrder) { setTab("Account"); setError("Ordering is available after approval for customer accounts. / سفارش پس از تأیید حساب مشتری فعال می‌شود."); return; }
     const selected = Object.values(lines).filter(line => line.quantity > 0);
     if (!selected.length) return;
     void run(async () => {
       if (!quote) {
-        const result = await request("/api/orders", { session, method: "POST", body: { action: "quote", cafeId: menu.id, lines: selected } });
+        const result = await request("/api/orders", { session, method: "POST", body: { action: "cart", cafeId: menu.id, lines: selected } });
         setQuote({ ...result, key: randomUUID() });
         return;
       }
       try {
         await request("/api/orders", { session, method: "POST", body: {
-          action: "create", cafeId: menu.id, lines: selected, idempotencyKey: quote.key, expectedTotal: quote.total,
-        } });
+          action: "create", cartRevision: quote.revision, quoteHash: quote.quoteHash,
+        }, headers: { "Idempotency-Key": quote.key } });
       } catch (failure) {
         if (failure.status === 409) setQuote(null);
         throw failure;
@@ -162,7 +209,8 @@ function CafeHub() {
       await SecureStore.setItemAsync(sessionKey, JSON.stringify(result));
       setSession(result);
       setPassword("");
-      setTab(menu ? "Discover" : "Orders");
+      setShowPassword(false);
+      setTab(result.approvalStatus && result.approvalStatus !== "APPROVED" ? "Account" : menu ? "Discover" : "Orders");
     });
   }
 
@@ -173,7 +221,19 @@ function CafeHub() {
       setSession(result);
       setPendingToken("");
       setTwoFactorCode("");
-      setTab(menu ? "Discover" : "Orders");
+      setTab(result.approvalStatus && result.approvalStatus !== "APPROVED" ? "Account" : menu ? "Discover" : "Orders");
+    });
+  }
+
+  function signUp() {
+    void run(async () => {
+      const result = await request("/api/auth/register", { method: "POST", body: { name: displayName.trim(), email: email.trim(), password, requestedRole, client: "mobile" } });
+      await SecureStore.setItemAsync(sessionKey, JSON.stringify(result));
+      setSession(result);
+      setPassword("");
+      setShowPassword(false);
+      setAuthMode("signin");
+      setTab("Account");
     });
   }
 
@@ -232,13 +292,13 @@ function CafeHub() {
               return <View style={styles.item} key={item.id}>
                 <Text style={styles.itemName}>{item.name}</Text>
                 <Text style={styles.muted}>{item.description}</Text>
-                <Text>{money(item.priceMinor)}</Text>
+                <Text>{money(item.priceMinor, item.currency)}</Text>
                 {quantity > 0 && item.modifierGroups.map(group => <View key={group.id} style={styles.item}>
                   <Text>{group.name}{group.minSelect > 0 ? ` · select at least ${group.minSelect}` : ""}</Text>
                   <View style={styles.row}>{group.options.map(option => {
                     const chosen = line.modifiers.includes(option.id);
-                    return <Action key={option.id} label={option.priceDeltaMinor ? `${option.name} · ${money(option.priceDeltaMinor)}` : option.name}
-                      selected={chosen} outline={!chosen} disabled={busy} onPress={() => editLine(item, value => {
+                    return <Action key={option.id} label={option.priceDeltaMinor ? `${option.name} · ${money(option.priceDeltaMinor, item.currency)}` : option.name}
+                      selected={chosen} outline={!chosen} disabled={busy || !canOrder} onPress={() => editLine(item, value => {
                         const inGroup = group.options.map(entry => entry.id);
                         const groupSelections = value.modifiers.filter(id => inGroup.includes(id));
                         if (chosen) return { ...value, modifiers: value.modifiers.filter(id => id !== option.id) };
@@ -249,20 +309,21 @@ function CafeHub() {
                   })}</View>
                 </View>)}
                 <View style={styles.row}>
-                  {quantity > 0 && <Action label={`Remove one ${item.name}`} outline disabled={busy} onPress={() => editLine(item, value => ({ ...value, quantity: quantity - 1 }))} />}
-                  <Action label={quantity ? `Add one · ${quantity} selected` : "Add to order"} outline disabled={busy || quantity >= 20} onPress={() => editLine(item, value => ({ ...value, quantity: quantity + 1 }))} />
+                  {quantity > 0 && <Action label={`Remove one ${item.name}`} outline disabled={busy || !canOrder} onPress={() => editLine(item, value => ({ ...value, quantity: quantity - 1 }))} />}
+                  <Action label={quantity ? `Add one · ${quantity} selected` : "Add to order"} outline disabled={busy || !canOrder || quantity >= 20} onPress={() => editLine(item, value => ({ ...value, quantity: quantity + 1 }))} />
                 </View>
               </View>;
             })}
           </View>)}
           {quote && <View style={[styles.card, styles.cardBody]}>
             <Text style={styles.title}>Review pickup order</Text>
-            {quote.lines.map((line, index) => <Text key={index}>{line.quantity} × {line.name} · {money(line.total)}</Text>)}
-            <Text>Pay at pickup · {money(quote.total)}</Text>
+            {quote.lines.map((line, index) => <Text key={index}>{line.quantity} × {line.name} · {money(line.total, line.currency)}</Text>)}
+            <Text>Pay at pickup · {money(quote.total, quote.currency)}</Text>
           </View>}
-          <Action label={quote ? "Place pickup order" : `Review order · ${itemCount}`} disabled={busy || !itemCount} onPress={placeOrder} />
+          {!canOrder && <Text style={styles.notice}>Ordering is available after approval for customer accounts. / سفارش پس از تأیید حساب مشتری فعال می‌شود.</Text>}
+          <Action label={quote ? "Place pickup order" : `Review order · ${itemCount}`} disabled={busy || !canOrder || !itemCount} onPress={placeOrder} />
         </>}
-        {tab === "Orders" && <>
+        {tab === "Orders" && session?.approvalStatus && session.approvalStatus !== "APPROVED" ? <View style={styles.cardBody}><Text accessibilityRole="header" style={styles.heading}>Approval status / وضعیت تأیید</Text><Text style={styles.muted}>Your request is waiting for approval. / درخواست شما در انتظار تأیید است.</Text>{approvalInfo?.accountApplication?.decisionReason ? <Text style={styles.notice}>{approvalInfo.accountApplication.decisionReason}</Text> : null}</View> : tab === "Orders" && <>
           <Text accessibilityRole="header" style={styles.heading}>Your orders</Text>
           {!session && <Action label="Sign in to track an order" onPress={() => setTab("Account")} />}
           {session && orders.length === 0 && <Text style={styles.muted}>No pickup orders yet.</Text>}
@@ -281,10 +342,11 @@ function CafeHub() {
           <Text accessibilityRole="header" style={styles.heading}>{session ? "Your account" : "Sign in"}</Text>
           {session ? <>
             <Text style={styles.title}>{session.name}</Text>
+            {session.approvalStatus && session.approvalStatus !== "APPROVED" && <View style={styles.cardBody}><Text style={styles.eyebrow}>Approval status / وضعیت تأیید</Text><Text>{session.approvalStatus === "REJECTED" ? "Your request was not approved / درخواست شما تأیید نشد" : "Your request is waiting for approval / درخواست شما در انتظار تأیید است"}</Text>{approvalInfo?.accountApplication?.decisionReason ? <Text style={styles.notice}>{approvalInfo.accountApplication.decisionReason}</Text> : null}</View>}
             <Action label="Sign out" outline disabled={busy} onPress={() => run(async () => {
               await request("/api/auth/logout", { session, method: "POST", body: {} });
               await SecureStore.deleteItemAsync(sessionKey);
-              setSession(null); setOrders([]); setLines({}); setQuote(null); setMenu(null);
+              setSession(null); setApprovalInfo(null); setOrders([]); setLines({}); setQuote(null); setMenu(null);
             })} />
           </> : <>
             {pendingToken ? <>
@@ -293,9 +355,21 @@ function CafeHub() {
               <Action label="Verify and sign in" disabled={busy || !twoFactorCode} onPress={verifyTwoFactor} />
               <Action label="Back to password" outline disabled={busy} onPress={() => { setPendingToken(""); setTwoFactorCode(""); setError(""); }} />
             </> : <>
+              <View style={styles.row}>
+                <Action label="Sign in / ورود" outline={authMode !== "signin"} selected={authMode === "signin"} disabled={busy} onPress={() => { setAuthMode("signin"); setError(""); }} />
+                <Action label="Create account / ساخت حساب" outline={authMode !== "register"} selected={authMode === "register"} disabled={busy} onPress={() => { setAuthMode("register"); setError(""); }} />
+              </View>
+              {authMode === "register" && <>
+                <TextInput accessibilityLabel="Display name / نام نمایشی" placeholder="Display name / نام نمایشی" value={displayName} onChangeText={setDisplayName} maxLength={100} style={styles.input} />
+                <Text style={styles.muted}>Choose a role / نقش را انتخاب کنید</Text>
+                <View style={styles.row}><Action label="Customer / مشتری" selected={requestedRole === "CUSTOMER"} outline={requestedRole !== "CUSTOMER"} disabled={busy} onPress={() => setRequestedRole("CUSTOMER")} /><Action label="Café owner / مالک کافه" selected={requestedRole === "CAFE_OWNER"} outline={requestedRole !== "CAFE_OWNER"} disabled={busy} onPress={() => setRequestedRole("CAFE_OWNER")} /></View>
+                <Text style={styles.muted}>Order from cafés and use customer features. / از کافه‌ها سفارش دهید و از امکانات مشتری استفاده کنید.</Text>
+                <Text style={styles.muted}>Request access to create and manage your cafés. / برای ایجاد و مدیریت کافه‌های خود درخواست دسترسی دهید.</Text>
+              </>}
               <TextInput accessibilityLabel="Email" placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" inputMode="email" autoComplete="email" style={styles.input} />
-              <TextInput accessibilityLabel="Password" placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" style={styles.input} />
-              <Action label="Sign in" disabled={busy || !email || !password} onPress={signIn} />
+              <TextInput ref={passwordInput} accessibilityLabel="Password / گذرواژه" placeholder="Password / گذرواژه" value={password} onChangeText={setPassword} secureTextEntry={!showPassword} autoComplete={authMode === "register" ? "new-password" : "current-password"} style={styles.input} />
+              <Action label={showPassword ? "Hide password / پنهان کردن گذرواژه" : "Show password / نمایش گذرواژه"} outline disabled={busy} onPress={() => { setShowPassword(value => !value); passwordInput.current?.focus(); }} />
+              {authMode === "register" ? <><Text style={styles.muted}>New accounts stay pending until the platform owner approves them. / حساب‌های تازه تا تأیید مالک پلتفرم در انتظار می‌مانند.</Text><Action label="Create account / ایجاد حساب" disabled={busy || !displayName.trim() || !email || !password || !requestedRole} onPress={signUp} /></> : <Action label="Sign in" disabled={busy || !email || !password} onPress={signIn} />}
             </>}
           </>}
         </>}

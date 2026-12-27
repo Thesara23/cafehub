@@ -31,6 +31,8 @@ import { GET as staffOrders } from "../app/api/staff/orders/route";
 import { GET as getOrder, PATCH as patchOrder } from "../app/api/orders/[id]/route";
 import { createSessionToken, currentUser } from "./auth";
 import { hashOpaqueToken } from "./identity/crypto";
+import { POST as createOwnerCafe } from "../app/api/owner/cafes/route";
+import { GET as getCart } from "../app/api/orders/route";
 
 const db = new PrismaClient();
 const request = (path: string, body?: unknown, headers: Record<string, string> = {}, method?: string) => new Request("http://localhost" + path, {
@@ -61,9 +63,43 @@ beforeEach(async () => {
 afterAll(() => db.$disconnect());
 
 describe("Phase 2A identity", () => {
+  it("requires a requested role and keeps new accounts pending until approval", async () => {
+    const account = email();
+    for (const requestedRole of [undefined, "ADMIN", "WAITER", "KITCHEN"]) {
+      const body = { name: "Role Choice", email: account, password: strongPassword, ...(requestedRole ? { requestedRole } : {}) };
+      expect((await register(request("/api/auth/register", body))).status).toBe(400);
+    }
+    expect(await db.user.findUnique({ where: { email: account } })).toBeNull();
+    const response = await register(request("/api/auth/register", { name: "Role Choice", email: account, password: strongPassword, requestedRole: "CAFE_OWNER" }));
+    expect(response.status).toBe(202);
+    const user = await db.user.findUniqueOrThrow({ where: { email: account }, include: { accountApplication: true } });
+    expect(user).toMatchObject({ approvalStatus: "PENDING", accountApplication: { status: "PENDING", requestedRole: "CAFE_OWNER" } });
+    const token = await createSessionToken(user.id);
+    const cartResponse = await getCart(request("/api/orders", undefined, auth(token), "GET"));
+    expect(cartResponse.status).toBe(403);
+    expect(await cartResponse.json()).toMatchObject({ code: "APPROVAL_PENDING" });
+    const ownerResponse = await createOwnerCafe(request("/api/owner/cafes", { slug: "pending-cafe", name: "Pending Café", address: "Test address", city: "Test" }, auth(token)));
+    expect(ownerResponse.status).toBe(403);
+    expect(await ownerResponse.json()).toMatchObject({ code: "APPROVAL_PENDING" });
+  });
+
+  it("allows a pending user to change password without enabling customer routes", async () => {
+    const account = email();
+    await register(request("/api/auth/register", { name: "Pending password change", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
+    const user = await db.user.findUniqueOrThrow({ where: { email: account } });
+    const token = await createSessionToken(user.id);
+    const changedPassword = await changePassword(request("/api/auth/password/change", { currentPassword: strongPassword, newPassword: "CafeHub-updated-password-2031", client: "mobile" }, auth(token)));
+    expect(changedPassword.status).toBe(200);
+    expect(await db.user.findUniqueOrThrow({ where: { id: user.id } })).toMatchObject({ approvalStatus: "PENDING" });
+    const rotatedToken = (await changedPassword.json()).token as string;
+    const blocked = await getCart(request("/api/orders", undefined, auth(rotatedToken), "GET"));
+    expect(blocked.status).toBe(403);
+    expect(await blocked.json()).toMatchObject({ code: "APPROVAL_PENDING" });
+  });
+
   it("registers with Argon2id, returns no credentials, and reports a generic duplicate error", async () => {
     const account = email();
-    const body = { name: "CafeHub User", email: account, password: strongPassword };
+    const body = { name: "CafeHub User", email: account, password: strongPassword, requestedRole: "CUSTOMER" };
     const first = await register(request("/api/auth/register", body));
     const duplicate = await register(request("/api/auth/register", body));
     expect(first.status).toBe(202);
@@ -84,8 +120,8 @@ describe("Phase 2A identity", () => {
 
   it("treats email addresses that differ only by case as the same account", async () => {
     const account = email();
-    const first = await register(request("/register", { name: "Case User", email: account, password: strongPassword }));
-    const duplicate = await register(request("/register", { name: "Case User", email: account.toUpperCase(), password: strongPassword }));
+    const first = await register(request("/register", { name: "Case User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
+    const duplicate = await register(request("/register", { name: "Case User", email: account.toUpperCase(), password: strongPassword, requestedRole: "CUSTOMER" }));
     expect(first.status).toBe(202);
     expect(duplicate.status).toBe(409);
     expect(await duplicate.json()).toEqual({ error: "Unable to create an account with those details. Try signing in or resetting your password." });
@@ -93,14 +129,14 @@ describe("Phase 2A identity", () => {
   });
 
   it("rejects weak passwords", async () => {
-    const response = await register(request("/api/auth/register", { name: "Weak", email: email(), password: "too-short" }));
+    const response = await register(request("/api/auth/register", { name: "Weak", email: email(), password: "too-short", requestedRole: "CUSTOMER" }));
     expect(response.status).toBe(400);
     expect(JSON.stringify(await response.json())).not.toContain("too-short");
   });
 
   it("uses generic login errors and comparable Argon2id work for wrong and unknown accounts", async () => {
     const account = email();
-    await register(request("/register", { name: "Login User", email: account, password: strongPassword }));
+    await register(request("/register", { name: "Login User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
     const knownStart = performance.now();
     const known = await login(request("/login", { email: account, password: "wrong-password-2030" }));
     const knownMs = performance.now() - knownStart;
@@ -117,7 +153,7 @@ describe("Phase 2A identity", () => {
 
   it("creates a mobile session whose database value is only its SHA-256 hash", async () => {
     const account = email();
-    await register(request("/register", { name: "Session User", email: account, password: strongPassword }));
+    await register(request("/register", { name: "Session User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
     const response = await login(request("/login", { email: account, password: strongPassword, client: "mobile" }));
     const result = await response.json();
     expect(response.status).toBe(200);
@@ -131,7 +167,7 @@ describe("Phase 2A identity", () => {
 
   it("revokes every device session when logout uses a mobile bearer token", async () => {
     const account = email();
-    await register(request("/register", { name: "Mobile Logout User", email: account, password: strongPassword }));
+    await register(request("/register", { name: "Mobile Logout User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
     const user = await db.user.findUniqueOrThrow({ where: { email: account } });
     const mobileResponse = await login(request("/login", { email: account, password: strongPassword, client: "mobile" }));
     const mobileToken = (await mobileResponse.json()).token as string;
@@ -155,7 +191,7 @@ describe("Phase 2A identity", () => {
 
   it("returns generic reset request responses and resets with a single-use token", async () => {
     const account = email();
-    await register(request("/register", { name: "Reset User", email: account, password: strongPassword }));
+    await register(request("/register", { name: "Reset User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
     const oldSession = await createSessionToken((await db.user.findUniqueOrThrow({ where: { email: account } })).id);
     const knownStart = performance.now();
     const known = await resetRequest(request("/reset-request", { email: account }));
@@ -184,7 +220,7 @@ describe("Phase 2A identity", () => {
 
   it("password reset revokes sessions on every device", async () => {
     const account = email();
-    await register(request("/register", { name: "Reset All Sessions User", email: account, password: strongPassword }));
+    await register(request("/register", { name: "Reset All Sessions User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
     const user = await db.user.findUniqueOrThrow({ where: { email: account } });
     const firstSession = await createSessionToken(user.id);
     const secondSession = await createSessionToken(user.id);
@@ -198,7 +234,7 @@ describe("Phase 2A identity", () => {
 
   it("invalidates previous reset tokens and rejects expired reset tokens", async () => {
     const account = email();
-    await register(request("/register", { name: "Reset Token User", email: account, password: strongPassword }));
+    await register(request("/register", { name: "Reset Token User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
     await resetRequest(request("/reset-request", { email: account }));
     const firstToken = outbox.findLast(item => item.kind === "reset")!.token;
     await resetRequest(request("/reset-request", { email: account }));
@@ -211,7 +247,7 @@ describe("Phase 2A identity", () => {
 
   it("changes the password, revokes prior sessions, and returns only the rotated mobile token", async () => {
     const account = email();
-    await register(request("/register", { name: "Change User", email: account, password: strongPassword }));
+    await register(request("/register", { name: "Change User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
     const firstToken = await createSessionToken((await db.user.findUniqueOrThrow({ where: { email: account } })).id);
     const secondToken = await createSessionToken((await db.user.findUniqueOrThrow({ where: { email: account } })).id);
     const response = await changePassword(request("/password-change", { currentPassword: strongPassword, newPassword: "CafeHub-changed-password-2033", client: "mobile" }, auth(firstToken)));
@@ -228,7 +264,7 @@ describe("Phase 2A identity", () => {
 
   it("verifies email once, invalidates a prior verification token, and rejects expiry", async () => {
     const account = email();
-    await register(request("/register", { name: "Verify User", email: account, password: strongPassword }));
+    await register(request("/register", { name: "Verify User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
     const oldToken = outbox.findLast(item => item.kind === "verify")!.token;
     await resendVerification(request("/verify-request", { email: account }));
     const token = outbox.findLast(item => item.kind === "verify")!.token;
@@ -244,7 +280,7 @@ describe("Phase 2A identity", () => {
     expect((await verifyEmail(request("/verify", { token }))).status).toBe(400);
 
     const expiredAccount = email();
-    await register(request("/register", { name: "Expired Verify", email: expiredAccount, password: strongPassword }));
+    await register(request("/register", { name: "Expired Verify", email: expiredAccount, password: strongPassword, requestedRole: "CUSTOMER" }));
     const expiredToken = outbox.findLast(item => item.kind === "verify")!.token;
     await db.emailVerificationToken.update({ where: { tokenHash: hashOpaqueToken(expiredToken) }, data: { expiresAt: new Date(Date.now() - 1000) } });
     expect((await verifyEmail(request("/verify", { token: expiredToken }))).status).toBe(400);
@@ -253,7 +289,7 @@ describe("Phase 2A identity", () => {
   it("rate limits register, login, reset request, and reset confirmation", async () => {
     const account = email();
     await primeAccountLimit(account);
-    expect((await register(request("/register", { name: "Limited", email: account, password: strongPassword }))).status).toBe(429);
+    expect((await register(request("/register", { name: "Limited", email: account, password: strongPassword, requestedRole: "CUSTOMER" }))).status).toBe(429);
     await db.authRateLimit.deleteMany();
     await primeAccountLimit(account);
     expect((await login(request("/login", { email: account, password: strongPassword }))).status).toBe(429);
@@ -317,7 +353,7 @@ describe("Phase 2A role and café isolation", () => {
 
     expect((await manageCafe(request("/manage", { action: "newCategory", name: "Manager menu" }, auth(managerToken)), routeParams(cafeA.id))).status).toBe(201);
     expect((await staffOrders(request("/staff", undefined, auth(managerToken)))).status).toBe(200);
-    const managerPatch = request(`/orders/${ownOrder.id}`, { action: "transition", status: "ACCEPTED" }, auth(managerToken), "PATCH");
+    const managerPatch = request(`/orders/${ownOrder.id}`, { action: "transition", status: "ACCEPTED", expectedStatus: "PENDING" }, auth(managerToken), "PATCH");
     expect((await patchOrder(managerPatch, routeParams(ownOrder.id))).status).toBe(200);
     const managerSettle = request(`/orders/${ownOrder.id}`, { action: "settle" }, auth(managerToken), "PATCH");
     expect((await patchOrder(managerSettle, routeParams(ownOrder.id))).status).toBe(403);

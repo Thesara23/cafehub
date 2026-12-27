@@ -24,6 +24,7 @@ import { POST as linkGoogle } from "../app/api/account/google/link/route";
 import { createSessionToken, currentUser } from "./auth";
 import { createIdentityExtrasService } from "./identity/extras-service";
 import { GET as googleCallback } from "../app/api/auth/google/callback/route";
+import { POST as completeGoogleSignup } from "../app/api/auth/google/signup/route";
 import ConfirmAccountDeletionPage from "../app/delete-account/confirm/page";
 import { createGoogleOAuthService, googleOAuthConfig, googleOAuthService } from "./identity/google-oauth";
 import { encodeBase32, encryptIdentitySecret, hashOpaqueToken, hashPassword, totpCode } from "./identity/crypto";
@@ -123,6 +124,21 @@ beforeEach(async () => {
 afterAll(async () => { vi.unstubAllEnvs(); await db.$disconnect(); });
 
 describe("Phase 2B Google OAuth", () => {
+  it("creates no Google account before the requested role is selected", async () => {
+    const fixture = tokenInfoFixture();
+    const flow = await beginGoogleFlow(fixture.service);
+    const account = email();
+    fixture.setResponse(fixture.defaults(flow.nonce, { email: account, email_verified: "true" }));
+    const pending = await fixture.service.complete("authorization-code-test", flow.state);
+    expect(pending.purpose).toBe("SIGN_UP");
+    expect(await db.user.findUnique({ where: { email: account } })).toBeNull();
+    if (pending.purpose !== "SIGN_UP") throw new Error("Expected a pending Google sign-up.");
+    const user = await fixture.service.completeSignup(pending.pendingToken, "CAFE_OWNER");
+    expect(user).toMatchObject({ email: account, emailVerifiedAt: expect.any(Date), approvalStatus: "PENDING" });
+    expect(await db.accountApplication.findUnique({ where: { userId: user.id } })).toMatchObject({ requestedRole: "CAFE_OWNER", status: "PENDING" });
+    expect(await db.googleIdentity.count({ where: { userId: user.id } })).toBe(1);
+  });
+
   it("uses state and PKCE, rejects a state mismatch, and validates Google signature, issuer, audience, expiry and nonce", async () => {
     const fixture = googleFixture();
     const flow = await beginGoogleFlow(fixture.service);
@@ -158,6 +174,10 @@ describe("Phase 2B Google OAuth", () => {
     fixture.setClaims(fixture.defaults(flow.nonce, { email: unverifiedEmail, email_verified: false }));
     const result = await fixture.service.complete("authorization-code-test", flow.state);
     expect(result.user.emailVerifiedAt).toBeNull();
+    if (result.purpose !== "SIGN_UP") throw new Error("Expected a pending Google sign-up.");
+    const unverifiedUser = await fixture.service.completeSignup(result.pendingToken, "CUSTOMER");
+    expect(unverifiedUser.emailVerifiedAt).toBeNull();
+    await expect(fixture.service.completeSignup(result.pendingToken, "CUSTOMER")).rejects.toMatchObject({ code: "PENDING_SIGNUP_INVALID" });
     await expect(fixture.service.complete("authorization-code-test", flow.state)).rejects.toMatchObject({ code: "INVALID_STATE" });
 
     const account = await createUser("Existing password account");
@@ -192,7 +212,7 @@ describe("Phase 2B Google OAuth", () => {
     await expect(fixture.service.complete("authorization-code-test", flow.state, third.id)).rejects.toMatchObject({ code: "IDENTITY_ALREADY_LINKED" });
   });
 
-  it("Google signup callback creates a user, an unusable password hash and a session", async () => {
+  it("Google signup callback waits for role choice, then creates a pending user and session", async () => {
     const fixture = googleFixture();
     const flow = await beginGoogleFlow(fixture.service);
     const accountEmail = email();
@@ -200,11 +220,21 @@ describe("Phase 2B Google OAuth", () => {
     vi.spyOn(googleOAuthService, "complete").mockImplementation(fixture.service.complete);
     const response = await googleCallback(request(`/api/auth/google/callback?code=authorization-code-test&state=${flow.state}`, undefined, undefined, "GET"));
     expect(response.status).toBe(303);
-    expect(new URL(response.headers.get("location")!).pathname).toBe("/account");
+    expect(new URL(response.headers.get("location")!).pathname).toBe("/register");
+    expect(new URL(response.headers.get("location")!).searchParams.get("google")).toBe("choose-role");
+    expect(await db.user.findUnique({ where: { email: accountEmail } })).toBeNull();
+    expect(await db.authSession.count({ where: { user: { is: { email: accountEmail } } } })).toBe(0);
+    const pendingToken = jar.get("cafehub_pending_google_signup");
+    expect(pendingToken).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const finish = new Request("http://localhost:3000/api/auth/google/signup", { method: "POST", headers: { "content-type": "application/json", cookie: `cafehub_pending_google_signup=${pendingToken}` }, body: JSON.stringify({ requestedRole: "CUSTOMER" }) });
+    const completed = await completeGoogleSignup(finish);
+    expect(completed.status).toBe(202);
     const user = await db.user.findUniqueOrThrow({ where: { email: accountEmail } });
     expect(user.name).toBe("New Google Visitor");
     expect(user.emailVerifiedAt).not.toBeNull();
     expect(user.passwordHash?.startsWith("!google$")).toBe(true);
+    expect(user.approvalStatus).toBe("PENDING");
+    expect(await db.accountApplication.findUnique({ where: { userId: user.id } })).toMatchObject({ requestedRole: "CUSTOMER", status: "PENDING" });
     expect(await currentUser()).toMatchObject({ id: user.id });
     expect(await db.authSession.count({ where: { userId: user.id } })).toBe(1);
     expect((await login(request("/api/auth/login", { email: accountEmail, password: user.passwordHash }))).status).toBe(401);
