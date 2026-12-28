@@ -11,7 +11,8 @@ export async function GET(request: Request) {
       orderBy: { createdAt: "asc" },
       take: 100,
     });
-    return NextResponse.json(orders);
+    const rolesByCafe = new Map(memberships.map(membership => [membership.cafeId, membership.role]));
+    return NextResponse.json(orders.map(order => ({ ...order, canReject: ["OWNER", "MANAGER"].includes(rolesByCafe.get(order.cafeId) ?? "") })));
   } catch (error) {
     if (error instanceof AuthorizationError) return NextResponse.json({ error: error.code === "APPROVAL_PENDING" || error.code === "APPROVAL_REJECTED" ? error.code : "Staff access required.", code: error.code }, { status: error.status });
     throw error;

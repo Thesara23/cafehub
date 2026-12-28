@@ -21,8 +21,8 @@ export function assertEmailSenderMode(env: EmailSenderEnvironment = process.env)
   if (env.NODE_ENV === "production") throw new Error("EMAIL_SENDER_MODE=outbox is development-only.");
   return mode;
 }
-export function assertProductionEmailSender() {
-  if (process.env.NODE_ENV === "production") {
+export function assertProductionEmailSender(env: EmailSenderEnvironment = process.env) {
+  if (env.NODE_ENV === "production") {
     throw new Error("Production cannot start until a production EmailSender is implemented and configured.");
   }
 }
@@ -42,6 +42,39 @@ export function assertStorageConfig(env: StorageEnvironment = process.env): Stor
     if (env.NODE_ENV === "production" && endpoint.protocol !== "https:") throw new Error("Production S3_ENDPOINT must use HTTPS.");
   }
   return provider;
+}
+
+export type ProductionEnvironment = Record<string, string | undefined>;
+const isExampleValue = (value: string | undefined) => !value?.trim() || exampleMarker.test(value) || /^(change.?me|todo|dummy|fake)$/i.test(value.trim());
+
+export function assertPaymentProviderConfig(env: ProductionEnvironment = process.env) {
+  const provider = env.PAYMENT_PROVIDER?.trim();
+  if (env.NODE_ENV === "production") {
+    if (!provider) return undefined; // Checkout is restricted to cash-at-counter at cafés with pickup enabled.
+    if (provider === "mock") throw new Error("Production cannot use PAYMENT_PROVIDER=mock.");
+    throw new Error("No production payment adapter is implemented for PAYMENT_PROVIDER.");
+  }
+  if (provider && provider !== "mock") throw new Error("PAYMENT_PROVIDER is unsupported until a payment adapter is implemented.");
+  return provider;
+}
+
+export function assertProductionRequiredSecrets(env: ProductionEnvironment = process.env) {
+  if (env.NODE_ENV !== "production") return;
+  const encryptionKey = env.CAFEHUB_IDENTITY_ENCRYPTION_KEY;
+  if (isExampleValue(encryptionKey) || Buffer.from(encryptionKey!, "base64").length !== 32) {
+    throw new Error("Production requires a non-example 32-byte CAFEHUB_IDENTITY_ENCRYPTION_KEY.");
+  }
+  if (env.STORAGE_PROVIDER === "s3") {
+    for (const name of ["S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"] as const) {
+      if (isExampleValue(env[name])) throw new Error(`Production requires a non-example ${name}.`);
+    }
+  }
+}
+
+export function assertProductionSeedDisabled(env: ProductionEnvironment = process.env) {
+  if (env.NODE_ENV === "production" && /^(1|true|yes)$/i.test(env.CAFEHUB_RUN_DEV_SEED?.trim() ?? "")) {
+    throw new Error("Development seed is disabled in production.");
+  }
 }
 export function requireTestDatabase(value = process.env.DATABASE_URL) {
   if (!value) throw new Error("A disposable test DATABASE_URL is required.");

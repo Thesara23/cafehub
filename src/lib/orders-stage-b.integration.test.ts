@@ -1,7 +1,8 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
-import { PrismaClient, Role } from "@prisma/client";
+import { PlatformPermissionCode, PrismaClient, Role } from "@prisma/client";
 import { GET as ordersGet, POST as ordersPost } from "@/app/api/orders/route";
+import { GET as catalogMenuGet } from "@/app/api/catalog/[slug]/menu/route";
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route";
 import { createSessionToken } from "@/lib/auth";
 import { requireTestDatabase } from "@/lib/environment";
@@ -12,12 +13,13 @@ let customerId: string;
 let customerToken: string;
 let ownerToken: string;
 let cafeId: string;
+let cafeSlug: string;
 let itemA: string;
 let itemB: string;
 const currentStatuses = ["PENDING", "ACCEPTED", "PREPARING", "READY", "COMPLETED", "REJECTED", "CANCELLED"] as const;
-const apiNextStatuses = ["ACCEPTED", "PREPARING", "READY", "COMPLETED", "REJECTED"] as const;
+const apiNextStatuses = ["ACCEPTED", "PREPARING", "READY", "COMPLETED"] as const;
 const allowedTransitions: Record<(typeof currentStatuses)[number], string[]> = {
-  PENDING: ["ACCEPTED", "REJECTED"], ACCEPTED: ["PREPARING"], PREPARING: ["READY"], READY: ["COMPLETED"],
+  PENDING: ["ACCEPTED"], ACCEPTED: ["PREPARING"], PREPARING: ["READY"], READY: ["COMPLETED"],
   COMPLETED: [], REJECTED: [], CANCELLED: [],
 };
 const invalidTransitions = currentStatuses.flatMap(current => apiNextStatuses.filter(next => !allowedTransitions[current].includes(next)).map(next => [current, next] as const));
@@ -45,7 +47,16 @@ async function createOrder(token: string, lines = [{ itemId: itemA, quantity: 1,
   return checkout(token, saved.cart, key);
 }
 
+async function patchOrder(token: string, id: string, body: unknown) {
+  return orderPatch(new Request(`http://cafehub.test/api/orders/${id}`, {
+    method: "PATCH",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }), { params: Promise.resolve({ id }) });
+}
+
 beforeEach(async () => {
+  vi.unstubAllEnvs();
   const tag = randomUUID();
   const customer = await db.user.create({ data: { name: "Customer", email: `customer-${tag}@test.invalid`, passwordHash: "fixture-only" } });
   await db.accountApplication.create({ data: { userId: customer.id, requestedRole: "CUSTOMER", status: "APPROVED" } });
@@ -55,6 +66,7 @@ beforeEach(async () => {
   ownerToken = await createSessionToken(owner.id);
   const cafe = await db.cafe.create({ data: { slug: `stage-b-${tag}`, name: "Stage B Cafe", city: "Test", address: "Test", published: true, verified: true, timezone: "UTC", pickupEnabled: true } });
   cafeId = cafe.id;
+  cafeSlug = cafe.slug;
   await db.cafeOpeningHour.createMany({ data: Array.from({ length: 7 }, (_, dayOfWeek) => ({ cafeId, dayOfWeek, openMinute: 0, closeMinute: 1440 })) });
   await db.cafeMembership.create({ data: { cafeId, userId: owner.id, role: Role.OWNER } });
   const category = await db.menuCategory.create({ data: { cafeId, name: "Menu" } });
@@ -65,6 +77,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => db.$disconnect());
+afterEach(() => vi.unstubAllEnvs());
 
 describe("Stage B order integrity through HTTP route handlers", () => {
   it("allows an approved CUSTOMER application to save a cart and check out", async () => {
@@ -73,6 +86,56 @@ describe("Stage B order integrity through HTTP route handlers", () => {
     const checkedOut = await checkout(customerToken, saved.cart);
     expect(checkedOut.status).toBe(201);
     expect(await db.order.count({ where: { customerId } })).toBe(1);
+  });
+
+  it("starts cash pickup orders as ACCEPTED with system auto-accept history", async () => {
+    const response = await createOrder(customerToken);
+    const order = await response.json() as { id: string; status: string };
+    expect(order.status).toBe("ACCEPTED");
+    expect(await db.orderEvent.findFirst({ where: { orderId: order.id } })).toMatchObject({ actorId: "system", action: "ORDER_AUTO_ACCEPTED", fromStatus: "PENDING", toStatus: "ACCEPTED", note: "auto-accepted" });
+  });
+
+  it("allows production checkout with cash at the counter when the café has pickup enabled", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PAYMENT_PROVIDER", "");
+    const saved = await saveCart(customerToken, [{ itemId: itemA, quantity: 1, modifiers: [] }]);
+    const response = await checkout(customerToken, saved.cart, undefined, { paymentMethod: "CASH_AT_COUNTER" });
+    expect(response.status).toBe(201);
+    const order = await db.order.findFirstOrThrow({ where: { customerId } });
+    expect(order.paymentMethod).toBe("PAY_AT_PICKUP");
+  });
+
+  it("returns 503 without consuming a cart when cash at the counter is disabled", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PAYMENT_PROVIDER", "");
+    const saved = await saveCart(customerToken, [{ itemId: itemA, quantity: 1, modifiers: [] }]);
+    await db.cafe.update({ where: { id: cafeId }, data: { pickupEnabled: false } });
+    const response = await checkout(customerToken, saved.cart, undefined, { paymentMethod: "CASH_AT_COUNTER" });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "CASH_AT_COUNTER_UNAVAILABLE" });
+    expect(await db.order.count({ where: { customerId } })).toBe(0);
+    expect((await db.cart.findUniqueOrThrow({ where: { userId: customerId } })).checkedOutAt).toBeNull();
+  });
+
+  it("returns 503 without consuming a cart when online payment has no provider", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("PAYMENT_PROVIDER", "");
+    const saved = await saveCart(customerToken, [{ itemId: itemA, quantity: 1, modifiers: [] }]);
+    const response = await checkout(customerToken, saved.cart, undefined, { paymentMethod: "ONLINE" });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "PAYMENT_PROVIDER_UNAVAILABLE" });
+    expect(await db.order.count({ where: { customerId } })).toBe(0);
+    expect((await db.cart.findUniqueOrThrow({ where: { userId: customerId } })).checkedOutAt).toBeNull();
+  });
+
+  it("keeps online checkout unavailable until an actual payment adapter exists", async () => {
+    vi.stubEnv("PAYMENT_PROVIDER", "stripe");
+    const saved = await saveCart(customerToken, [{ itemId: itemA, quantity: 1, modifiers: [] }]);
+    const response = await checkout(customerToken, saved.cart, undefined, { paymentMethod: "ONLINE" });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ code: "ONLINE_PAYMENT_UNAVAILABLE" });
+    expect(await db.order.count({ where: { customerId } })).toBe(0);
+    expect((await db.cart.findUniqueOrThrow({ where: { userId: customerId } })).checkedOutAt).toBeNull();
   });
 
   it("creates one order and one payment for duplicate checkout with the same Idempotency-Key", async () => {
@@ -187,6 +250,28 @@ describe("Stage B order integrity through HTTP route handlers", () => {
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe(current);
   });
 
+  it("refuses generic transition to REJECTED for every role; dedicated reject action succeeds", async () => {
+    const created = await createOrder(customerToken);
+    const { id } = await created.json() as { id: string };
+    const staffTokens = await Promise.all([Role.MANAGER, Role.KITCHEN, Role.WAITER].map(async role => {
+      const staff = await db.user.create({ data: { name: role, email: `${role.toLowerCase()}-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+      await db.cafeMembership.create({ data: { cafeId, userId: staff.id, role } });
+      return createSessionToken(staff.id);
+    }));
+    const admin = await db.user.create({ data: { name: "Platform admin", email: `admin-${randomUUID()}@test.invalid`, passwordHash: "fixture-only", platformRole: "ADMIN" } });
+    const tokens = [customerToken, ownerToken, ...staffTokens, await createSessionToken(admin.id)];
+
+    for (const token of tokens) {
+      const response = await patchOrder(token, id, { action: "transition", status: "REJECTED", expectedStatus: "ACCEPTED" });
+      expect(response.status).toBe(400);
+    }
+    expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe("ACCEPTED");
+
+    const rejection = await patchOrder(ownerToken, id, { action: "reject", reasonCode: "CAFE_CLOSED" });
+    expect(rejection.status).toBe(200);
+    expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe("REJECTED");
+  });
+
   it("rejects a stale expected state through the transition API", async () => {
     const created = await createOrder(customerToken);
     const order = await created.json() as { id: string };
@@ -198,6 +283,96 @@ describe("Stage B order integrity through HTTP route handlers", () => {
     }), { params: Promise.resolve({ id: order.id }) });
     expect(response.status).toBe(409);
     expect((await db.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe("ACCEPTED");
+  });
+
+  it("accepts the status-picker body and rejects a body without expectedStatus", async () => {
+    const created = await createOrder(customerToken);
+    const { id } = await created.json() as { id: string };
+    const validBody = { action: "transition", status: "PREPARING", expectedStatus: "ACCEPTED" };
+    const valid = await patchOrder(ownerToken, id, validBody);
+    expect(valid.status).toBe(200);
+    expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe("PREPARING");
+
+    const invalid = await patchOrder(ownerToken, id, { action: "transition", status: "READY" });
+    expect(invalid.status).toBe(400);
+    expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe("PREPARING");
+  });
+
+  it("rejects an OUT_OF_ITEM request without itemIds", async () => {
+    const created = await createOrder(customerToken);
+    const { id } = await created.json() as { id: string };
+    const response = await patchOrder(ownerToken, id, { action: "reject", reasonCode: "OUT_OF_ITEM" });
+    expect(response.status).toBe(400);
+    expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe("ACCEPTED");
+  });
+
+  it("rejects OTHER with a short note", async () => {
+    const created = await createOrder(customerToken);
+    const { id } = await created.json() as { id: string };
+    const response = await patchOrder(ownerToken, id, { action: "reject", reasonCode: "OTHER", note: "too short" });
+    expect(response.status).toBe(400);
+    expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe("ACCEPTED");
+  });
+
+  it("owner rejection stores the reason and writes an audit row", async () => {
+    const created = await createOrder(customerToken);
+    const { id } = await created.json() as { id: string };
+    const response = await patchOrder(ownerToken, id, { action: "reject", reasonCode: "OTHER", itemIds: [], note: "Counter service is unavailable.", markUnavailable: false });
+    expect(response.status).toBe(200);
+    expect(await db.order.findUniqueOrThrow({ where: { id } })).toMatchObject({ status: "REJECTED", rejectionCode: "OTHER", rejectionNote: "Counter service is unavailable." });
+    expect(await db.auditLog.findFirst({ where: { targetId: id, action: "ORDER_REJECTED" } })).toMatchObject({ actorId: expect.any(String), targetType: "Order", targetId: id, reason: "Counter service is unavailable." });
+  });
+
+  it("REJECTED is terminal", async () => {
+    const created = await createOrder(customerToken);
+    const { id } = await created.json() as { id: string };
+    expect((await patchOrder(ownerToken, id, { action: "reject", reasonCode: "CAFE_CLOSED" })).status).toBe(200);
+    const second = await patchOrder(ownerToken, id, { action: "reject", reasonCode: "CAFE_CLOSED" });
+    expect(second.status).toBe(409);
+    expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe("REJECTED");
+  });
+
+  it("OUT_OF_ITEM can mark only selected order items unavailable and audits the action", async () => {
+    const created = await createOrder(customerToken, [{ itemId: itemA, quantity: 1, modifiers: [] }, { itemId: itemB, quantity: 1, modifiers: [] }]);
+    const { id } = await created.json() as { id: string };
+    const response = await patchOrder(ownerToken, id, { action: "reject", reasonCode: "OUT_OF_ITEM", itemIds: [itemA], markUnavailable: true });
+    expect(response.status).toBe(200);
+    expect(await db.menuItem.findUniqueOrThrow({ where: { id: itemA } })).toMatchObject({ available: false });
+    expect(await db.menuItem.findUniqueOrThrow({ where: { id: itemB } })).toMatchObject({ available: true });
+    const publicMenu = await catalogMenuGet(new Request(`http://cafehub.test/api/catalog/${cafeSlug}/menu`), { params: Promise.resolve({ slug: cafeSlug }) });
+    const menu = await publicMenu.json() as { categories: { items: { id: string }[] }[] };
+    expect(menu.categories.flatMap(category => category.items).map(item => item.id)).not.toContain(itemA);
+    expect(menu.categories.flatMap(category => category.items).map(item => item.id)).toContain(itemB);
+    expect(await db.auditLog.findFirst({ where: { targetId: id, action: "ORDER_REJECTED" } })).toMatchObject({ details: { reasonCode: "OUT_OF_ITEM", itemIds: [itemA], markUnavailable: true } });
+  });
+
+  it("allows a café MANAGER to reject orders", async () => {
+    const manager = await db.user.create({ data: { name: "Manager", email: `manager-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.cafeMembership.create({ data: { cafeId, userId: manager.id, role: Role.MANAGER } });
+    const response = await createOrder(customerToken);
+    const { id } = await response.json() as { id: string };
+    expect((await patchOrder(await createSessionToken(manager.id), id, { action: "reject", reasonCode: "CAFE_CLOSED" })).status).toBe(200);
+  });
+
+  it.each([Role.KITCHEN, Role.WAITER])("denies %s from rejecting an order", async role => {
+    const staff = await db.user.create({ data: { name: role, email: `${role.toLowerCase()}-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.cafeMembership.create({ data: { cafeId, userId: staff.id, role } });
+    const response = await createOrder(customerToken);
+    const { id } = await response.json() as { id: string };
+    expect((await patchOrder(await createSessionToken(staff.id), id, { action: "reject", reasonCode: "CAFE_CLOSED" })).status).toBe(403);
+  });
+
+  it("requires orders.override for platform rejection and audits an authorized override", async () => {
+    const unprivileged = await db.user.create({ data: { name: "Admin without override", email: `admin-${randomUUID()}@test.invalid`, passwordHash: "fixture-only", platformRole: "ADMIN" } });
+    const orderResponse = await createOrder(customerToken);
+    const { id } = await orderResponse.json() as { id: string };
+    expect((await patchOrder(await createSessionToken(unprivileged.id), id, { action: "reject", reasonCode: "CAFE_CLOSED", note: "Administrative review required." })).status).toBe(403);
+
+    const admin = await db.user.create({ data: { name: "Admin with override", email: `admin-override-${randomUUID()}@test.invalid`, passwordHash: "fixture-only", platformRole: "ADMIN" } });
+    await db.platformPermission.create({ data: { userId: admin.id, permission: PlatformPermissionCode.ORDERS_OVERRIDE, grantedById: "test" } });
+    const response = await patchOrder(await createSessionToken(admin.id), id, { action: "reject", reasonCode: "CAFE_CLOSED", note: "Administrative review required." });
+    expect(response.status).toBe(200);
+    expect(await db.auditLog.findFirst({ where: { targetId: id, action: "ORDER_REJECTION_OVERRIDE" } })).toMatchObject({ actorId: admin.id, targetType: "Order", reason: "Administrative review required." });
   });
 
   it("returns the original settlement on retry", async () => {

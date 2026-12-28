@@ -10,6 +10,11 @@ export async function clearOutbox(filePath = defaultOutboxPath) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.env.NODE_ENV === "production") {
+    console.error("mail:clear is development-only.");
+    process.exitCode = 1;
+  } else {
   await clearOutbox();
   console.log("Development email outbox cleared.");
+  }
 }

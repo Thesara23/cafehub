@@ -25,7 +25,7 @@ afterAll(() => db.$disconnect());
 describe("Stage A order authority", () => {
   async function ready() { await db.order.update({ where: { id: order }, data: { status: "READY" } }); }
   it("owner settles and completes", async () => { await ready(); await settleOrder(owner, order); expect((await transitionOrder(owner, order, "COMPLETED", "READY", ["OWNER", "KITCHEN"])).status).toBe("COMPLETED"); });
-  it("kitchen can prepare", async () => { await transitionOrder(kitchen, order, "ACCEPTED", "PENDING", ["OWNER", "KITCHEN"]); await transitionOrder(kitchen, order, "PREPARING", "ACCEPTED", ["OWNER", "KITCHEN"]); expect((await transitionOrder(kitchen, order, "READY", "PREPARING", ["OWNER", "KITCHEN"])).status).toBe("READY"); });
+  it("kitchen can prepare", async () => { await transitionOrder(kitchen, order, "PREPARING", "ACCEPTED", ["OWNER", "KITCHEN"]); expect((await transitionOrder(kitchen, order, "READY", "PREPARING", ["OWNER", "KITCHEN"])).status).toBe("READY"); });
   it.each(["kitchen", "waiter", "customer"])("%s cannot settle or complete paid handoff", async role => {
     await ready(); const actor = role === "kitchen" ? kitchen : role === "waiter" ? waiter : customer;
     await expect(settleOrder(actor, order)).rejects.toThrow("FORBIDDEN");
@@ -34,7 +34,7 @@ describe("Stage A order authority", () => {
   });
   it("owner cannot complete unsettled handoff", async () => { await ready(); await expect(transitionOrder(owner, order, "COMPLETED", "READY", ["OWNER"])).rejects.toMatchObject({ code: "SETTLEMENT_REQUIRED" }); });
   it("membership revoked before write is denied", async () => { await ready(); await db.cafeMembership.deleteMany({ where: { userId: owner, cafeId: cafe } }); await expect(settleOrder(owner, order)).rejects.toThrow("FORBIDDEN"); });
-  it("concurrent state changes have one winner", async () => { const results = await Promise.allSettled([transitionOrder(kitchen, order, "ACCEPTED", "PENDING", ["KITCHEN"]), transitionOrder(kitchen, order, "ACCEPTED", "PENDING", ["KITCHEN"])]); expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1); });
+  it("concurrent state changes have one winner", async () => { const results = await Promise.allSettled([transitionOrder(kitchen, order, "PREPARING", "ACCEPTED", ["KITCHEN"]), transitionOrder(kitchen, order, "PREPARING", "ACCEPTED", ["KITCHEN"])]); expect(results.filter(r => r.status === "fulfilled")).toHaveLength(1); });
 });
 
 describe("Existing order regression coverage, isolated fixtures", () => {
@@ -67,6 +67,6 @@ describe("Existing order regression coverage, isolated fixtures", () => {
       await lockMembership(tx, owner, cafe, ["OWNER"]);
       await tx.order.update({ where: { id: order }, data: { status: "ACCEPTED" } });
     }, { isolationLevel: "Serializable" })).rejects.toBeDefined();
-    expect((await db.order.findUniqueOrThrow({ where: { id: order } })).status).toBe("PENDING");
+    expect((await db.order.findUniqueOrThrow({ where: { id: order } })).status).toBe("ACCEPTED");
   });
 });

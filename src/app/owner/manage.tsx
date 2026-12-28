@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useLanguage } from "../language-provider";
 import type { MessageKey } from "@/lib/i18n";
 import StaffSection from "./staff-section";
+import StaffOrderQueue, { type StaffOrder } from "../kitchen/queue";
 type Item = { id: string; name: string; description: string; priceMinor: number; currency: string; available: boolean; modifierGroups: { id: string; name: string; options: { id: string; name: string; priceDeltaMinor: number; available: boolean }[] }[] };
 type Category = { id: string; name: string; items: Item[] };
 type Cafe = { id: string; name: string; membershipRole: "OWNER" | "MANAGER"; description: string; address: string; city: string; quiet: string; wifi: string; outdoorSeating: string; accessible: string; timezone: string; pickupEnabled: boolean; openingHours: { dayOfWeek: number; openMinute: number; closeMinute: number }[]; closures: { id: string; startsAt: Date | string; endsAt: Date | string; reason: string }[]; categories: Category[] };
@@ -11,7 +12,7 @@ const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", 
 const timeValue = (minute: number | undefined) => minute === undefined ? "09:00" : minute >= 1440 ? "00:00" : `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 const minuteValue = (value: FormDataEntryValue, end = false) => { const [hours, minutes] = String(value).split(":").map(Number); const minute = hours * 60 + minutes; return end && minute === 0 ? 1440 : minute; };
 
-export default function Owner({ cafes }: { cafes: Cafe[] }) {
+export default function Owner({ cafes, initialOrders = [] }: { cafes: Cafe[]; initialOrders?: StaffOrder[] }) {
   const { locale, t } = useLanguage();
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,8 +66,8 @@ export default function Owner({ cafes }: { cafes: Cafe[] }) {
         })}
         <h3>{t("owner.closures")}</h3>
         {cafe.closures.map(closure => <div className="orderrow" key={closure.id}><span>{new Date(closure.startsAt).toLocaleString(locale === "fa" ? "fa-IR" : "en-US")} – {new Date(closure.endsAt).toLocaleString(locale === "fa" ? "fa-IR" : "en-US")} {closure.reason}</span><button className="btn secondary" onClick={() => save(cafe.id, { action: "removeClosure", closureId: closure.id })}>{t("owner.remove")}</button></div>)}
-        <form className="orderrow" onSubmit={e => { e.preventDefault(); const form = e.currentTarget; const data = values(form); save(cafe.id, { action: "closure", startsAt: new Date(String(data.startsAt)).toISOString(), endsAt: new Date(String(data.endsAt)).toISOString(), reason: data.reason || "" }); form.reset(); }}>
-          <label className="field">{t("owner.starts")}<input name="startsAt" type="datetime-local" required/></label><label className="field">{t("owner.ends")}<input name="endsAt" type="datetime-local" required/></label><input name="reason" placeholder={t("owner.reasonOptional")}/><button className="btn secondary">{t("owner.addClosure")}</button>
+          <form className="orderrow" onSubmit={e => { e.preventDefault(); const form = e.currentTarget; const data = values(form); save(cafe.id, { action: "closure", startsAt: new Date(String(data.startsAt)).toISOString(), endsAt: new Date(String(data.endsAt)).toISOString(), reason: data.reason || "" }); form.reset(); }}>
+            <label className="field">{t("owner.starts")}<input name="startsAt" type="datetime-local" required/></label><label className="field">{t("owner.ends")}<input name="endsAt" type="datetime-local" required/></label><input name="reason" aria-label={t("owner.reasonOptional")} placeholder={t("owner.reasonOptional")}/><button className="btn secondary">{t("owner.addClosure")}</button>
         </form>
       </div>
       {cafe.categories.map(category => <div key={category.id}>
@@ -79,12 +80,13 @@ export default function Owner({ cafes }: { cafes: Cafe[] }) {
           </form>
           {item.modifierGroups.map(group => <div key={group.id}><div className="small">{t("owner.modifierGroup")} {group.name}</div>{group.options.map(option => <form className="orderrow" key={option.id} onSubmit={e => { e.preventDefault(); save(cafe.id, { action: "option", optionId: option.id, ...values(e.currentTarget) }); }}><input aria-label={t("owner.optionName")} name="name" defaultValue={option.name}/><input aria-label={t("owner.priceDelta")} name="priceDeltaMinor" type="number" defaultValue={option.priceDeltaMinor}/><label className="small"><input type="checkbox" name="available" value="true" defaultChecked={option.available}/> {t("owner.available")}</label><button className="btn secondary">{t("owner.saveOption")}</button></form>)}</div>)}
           <form className="orderrow" onSubmit={e => { e.preventDefault(); const f = e.currentTarget; const data = values(f); const options = String(data.options).split(",").map(option => { const [name, rawDelta = "0"] = option.split("="); return { name: name.trim(), priceDeltaMinor: Number(rawDelta.trim()) }; }).filter(o => o.name && Number.isSafeInteger(o.priceDeltaMinor)); save(cafe.id, { action: "newModifiers", itemId: item.id, name: data.name, required: data.required === "true", maxSelect: Number(data.maxSelect), options }); f.reset(); }}>
-            <input name="name" placeholder={t("owner.modifierGroupPlaceholder")} required/><input name="options" placeholder={t("owner.optionsPlaceholder")} required/><select aria-label={t("owner.chooseMax")} name="maxSelect"><option value="1">{t("owner.chooseOne")}</option><option value="2">{t("owner.chooseTwo")}</option></select><label className="small"><input type="checkbox" name="required" value="true"/> {t("owner.required")}</label><button className="btn secondary">{t("owner.addModifiers")}</button>
+            <input name="name" aria-label={t("owner.modifierGroup")} placeholder={t("owner.modifierGroupPlaceholder")} required/><input name="options" aria-label={t("owner.optionsPlaceholder")} placeholder={t("owner.optionsPlaceholder")} required/><select aria-label={t("owner.chooseMax")} name="maxSelect"><option value="1">{t("owner.chooseOne")}</option><option value="2">{t("owner.chooseTwo")}</option></select><label className="small"><input type="checkbox" name="required" value="true"/> {t("owner.required")}</label><button className="btn secondary">{t("owner.addModifiers")}</button>
           </form>
         </div>)}
       </div>)}
-      <form className="orderrow" onSubmit={e => { e.preventDefault(); const f = e.currentTarget; save(cafe.id, { action: "newCategory", ...values(f) }); f.reset(); }}><input name="name" placeholder={t("owner.newCategory")} required/><button className="btn secondary">{t("owner.addCategory")}</button></form>
-      {cafe.categories.length > 0 && <form className="orderrow" onSubmit={e => { e.preventDefault(); const f = e.currentTarget; save(cafe.id, { action: "newItem", ...values(f) }); f.reset(); }}><select aria-label={t("owner.category")} name="categoryId" required>{cafe.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select><input name="name" placeholder={t("owner.itemName")} required/><input name="priceMinor" type="number" min="0" max="2147483647" placeholder={t("owner.price")} required/><input name="currency" defaultValue="IRR" aria-label={t("owner.currency")} maxLength={3} pattern="[A-Z]{3}"/><button className="btn">{t("owner.addItem")}</button></form>}
+      <form className="orderrow" onSubmit={e => { e.preventDefault(); const f = e.currentTarget; save(cafe.id, { action: "newCategory", ...values(f) }); f.reset(); }}><input name="name" aria-label={t("owner.newCategory")} placeholder={t("owner.newCategory")} required/><button className="btn secondary">{t("owner.addCategory")}</button></form>
+      {cafe.categories.length > 0 && <form className="orderrow" onSubmit={e => { e.preventDefault(); const f = e.currentTarget; save(cafe.id, { action: "newItem", ...values(f) }); f.reset(); }}><select aria-label={t("owner.category")} name="categoryId" required>{cafe.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select><input name="name" aria-label={t("owner.itemName")} placeholder={t("owner.itemName")} required/><input name="priceMinor" aria-label={t("owner.price")} type="number" min="0" max="2147483647" placeholder={t("owner.price")} required/><input name="currency" defaultValue="IRR" aria-label={t("owner.currency")} maxLength={3} pattern="[A-Z]{3}"/><button className="btn">{t("owner.addItem")}</button></form>}
     </section>)}
+    <section className="panel"><h2>{t("orders.subtitle")}</h2><StaffOrderQueue initialOrders={initialOrders}/></section>
   </>;
 }

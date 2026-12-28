@@ -51,4 +51,11 @@ export async function tailOutbox(filePath = defaultOutboxPath, emit: (line: stri
   for (const line of lines) emit(redactOutboxLine(line));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await tailOutbox();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.env.NODE_ENV === "production") {
+    console.error("mail:tail is development-only.");
+    process.exitCode = 1;
+  } else {
+    await tailOutbox();
+  }
+}

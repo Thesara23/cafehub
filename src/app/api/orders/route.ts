@@ -6,9 +6,10 @@ import { createOrderFromCart, DomainError, quoteCart, readCart, saveCart } from 
 const line = z.object({ itemId: z.string().min(1), quantity: z.number().int().min(1).max(20), modifiers: z.array(z.string()).max(20) });
 const cartInput = z.object({ action: z.literal("cart"), cafeId: z.string().min(1), lines: z.array(line).max(30) });
 const quoteInput = z.object({ action: z.literal("quote"), cafeId: z.string().min(1), lines: z.array(line).min(1).max(30) });
-const checkoutInput = z.object({ action: z.literal("create"), cartRevision: z.number().int().positive(), quoteHash: z.string().regex(/^[a-f0-9]{64}$/), idempotencyKey: z.string().max(100).optional(), note: z.string().max(500).optional() });
+const checkoutInput = z.object({ action: z.literal("create"), cartRevision: z.number().int().positive(), quoteHash: z.string().regex(/^[a-f0-9]{64}$/), paymentMethod: z.enum(["CASH_AT_COUNTER", "ONLINE"]).optional(), idempotencyKey: z.string().max(100).optional(), note: z.string().max(500).optional() });
 const schema = z.discriminatedUnion("action", [cartInput, quoteInput, checkoutInput]);
 const conflictCodes = new Set(["PRICE_CHANGED", "AVAILABILITY_CHANGED", "CONFLICT", "IDEMPOTENCY_CONFLICT", "CART_CHANGED", "PICKUP_CLOSED"]);
+const unavailablePaymentCodes = new Set(["PAYMENT_PROVIDER_UNAVAILABLE", "ONLINE_PAYMENT_UNAVAILABLE", "CASH_AT_COUNTER_UNAVAILABLE"]);
 
 export async function GET(request: Request) {
   let user;
@@ -35,12 +36,13 @@ export async function POST(request: Request) {
     const order = await createOrderFromCart(user.id, {
       cartRevision: parsed.data.cartRevision,
       expectedQuoteHash: parsed.data.quoteHash,
+      paymentMethod: parsed.data.paymentMethod,
       idempotencyKey: headerKey ?? parsed.data.idempotencyKey,
       note: parsed.data.note,
     });
     return NextResponse.json({ id: order.id, status: order.status }, { status: 201 });
   } catch (error) {
-    if (error instanceof DomainError) return NextResponse.json({ error: error.message, code: error.code, details: error.details }, { status: conflictCodes.has(error.code) ? 409 : 400 });
+    if (error instanceof DomainError) return NextResponse.json({ error: error.message, code: error.code, details: error.details }, { status: unavailablePaymentCodes.has(error.code) ? 503 : conflictCodes.has(error.code) ? 409 : 400 });
     throw error;
   }
 }

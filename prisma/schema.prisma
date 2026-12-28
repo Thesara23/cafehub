@@ -36,6 +36,7 @@ enum PlatformPermissionCode {
   AUDIT_VIEW              @map("audit.view")
   SETTINGS_MANAGE         @map("settings.manage")
   ORDERS_VIEW_JUSTIFIED   @map("orders.view_justified")
+  ORDERS_OVERRIDE         @map("orders.override")
   MESSAGES_VIEW_JUSTIFIED @map("messages.view_justified")
 
   @@map("PlatformPermissionCode")
@@ -78,6 +79,12 @@ enum OrderStatus {
   COMPLETED
   REJECTED
   CANCELLED
+}
+
+enum OrderRejectionCode {
+  OUT_OF_ITEM
+  CAFE_CLOSED
+  OTHER
 }
 
 enum PaymentStatus {
@@ -123,7 +130,7 @@ model User {
   avatar                    Avatar?
   orders                    Order[]
   carts                     Cart[]
-  events                    OrderEvent[]
+  rejectedOrders            Order[]                     @relation("OrderRejections")
   settledPayments           Payment[]                   @relation("PaymentSettlement")
   createdAt                 DateTime                    @default(now())
 }
@@ -402,8 +409,13 @@ model Order {
   subtotalMinor      Int
   totalMinor         Int
   note               String        @default("")
+  rejectionCode      OrderRejectionCode?
+  rejectionNote      String?
+  rejectedById       String?
+  rejectedAt         DateTime?
   cafe               Cafe          @relation(fields: [cafeId], references: [id])
   customer           User          @relation(fields: [customerId], references: [id])
+  rejectedBy         User?         @relation("OrderRejections", fields: [rejectedById], references: [id], onDelete: SetNull)
   cart               Cart?         @relation(fields: [cartId], references: [id], onDelete: SetNull)
   lines              OrderLine[]
   events             OrderEvent[]
@@ -415,6 +427,7 @@ model Order {
   @@unique([cartId, cartRevision])
   @@index([cafeId, status, createdAt])
   @@index([customerId, createdAt])
+  @@index([rejectedById])
 }
 
 model OrderLine {
@@ -495,7 +508,6 @@ model OrderEvent {
   note       String       @default("")
   createdAt  DateTime     @default(now())
   order      Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  actor      User         @relation(fields: [actorId], references: [id])
 
   @@index([orderId, createdAt])
 }

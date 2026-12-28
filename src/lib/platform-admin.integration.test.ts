@@ -12,6 +12,7 @@ import { GET as searchUsers } from "../app/api/admin/users/route";
 import { PATCH as setUserStatus } from "../app/api/admin/users/[id]/status/route";
 import { GET as listReports } from "../app/api/admin/moderation/reports/route";
 import { POST as decideReport } from "../app/api/admin/moderation/reports/[id]/decision/route";
+import { POST as createReport } from "../app/api/reports/route";
 import { GET as listAudit } from "../app/api/admin/audit/route";
 import { POST as viewOrder } from "../app/api/admin/orders/[id]/view/route";
 import { POST as viewMessage } from "../app/api/admin/messages/[id]/view/route";
@@ -76,6 +77,7 @@ afterAll(async () => { vi.unstubAllEnvs(); await db.$disconnect(); });
 describe("platform permission guard", () => {
   it("keeps settings and promotions unavailable and settings out of the admin grant list", () => {
     expect(allPlatformPermissions).not.toContain("settings.manage");
+    expect(allPlatformPermissions).not.toContain("orders.override");
     expect(existsSync("src/app/api/admin/settings")).toBe(false);
     expect(existsSync("src/app/admin/settings")).toBe(false);
     expect(hasPromotionPath("src/app")).toBe(false);
@@ -312,6 +314,22 @@ describe("admin user, café, moderation, audit, and justified access routes", ()
     const rejectedReport = await db.moderationReport.create({ data: { targetType: "Cafe", targetId: "another-cafe", description: "Missing reason check." } });
     expect((await decideReport(request(`/api/admin/moderation/reports/${rejectedReport.id}/decision`, { decision: "dismiss", reason: " " }, admin.token), { params: Promise.resolve({ id: rejectedReport.id }) })).status).toBe(400);
     expect(await db.auditLog.findFirst({ where: { actorId: admin.user.id, targetId: rejectedReport.id, outcome: "REJECTED" } })).not.toBeNull();
+  });
+
+  it("lets a user create a report that a moderator lists and actions with a reason", async () => {
+    const reporter = await createUser("Report creator");
+    const reporterToken = await createSessionToken(reporter.id);
+    const cafe = await createCafe("Reported Café");
+    const submitted = await createReport(request("/api/reports", { targetType: "Cafe", targetId: cafe.id, description: "The address shown for this café is incorrect." }, reporterToken));
+    expect(submitted.status).toBe(201);
+    const report = (await submitted.json()).report as { id: string; status: string };
+    expect(report.status).toBe("OPEN");
+    const moderator = await createAdmin(["moderation.review"]);
+    const listed = await listReports(request("/api/admin/moderation/reports", undefined, moderator.token));
+    expect((await listed.json()).reports).toContainEqual(expect.objectContaining({ id: report.id, targetId: cafe.id }));
+    const action = await decideReport(request(`/api/admin/moderation/reports/${report.id}/decision`, { decision: "hide", reason: "The café address does not match the evidence." }, moderator.token), { params: Promise.resolve({ id: report.id }) });
+    expect(action.status).toBe(200);
+    expect(await db.moderationReport.findUniqueOrThrow({ where: { id: report.id } })).toMatchObject({ status: "HIDDEN", reviewedById: moderator.user.id, decisionReason: "The café address does not match the evidence." });
   });
 
   it("filters audit records by actor, action, target, and date range", async () => {

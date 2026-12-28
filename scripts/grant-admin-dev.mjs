@@ -1,6 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+if (process.env.NODE_ENV === "production") {
+  console.error("db:grant-admin is development-only.");
+  process.exit(1);
+}
+
 const root = fileURLToPath(new URL("../", import.meta.url));
 const preload = fileURLToPath(new URL("./tsx-windows-user.cjs", import.meta.url)).replaceAll("\\", "/");
 const nodeOptions = `${process.env.NODE_OPTIONS || ""} --require "${preload}"`.trim();

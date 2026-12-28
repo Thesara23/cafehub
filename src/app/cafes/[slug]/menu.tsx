@@ -101,7 +101,7 @@ export default function CafeMenu({ cafeId, categories }: { cafeId: string; categ
       const submit = (quoteHash: string) => fetch("/api/orders", {
         method: "POST",
         headers: { "content-type": "application/json", "Idempotency-Key": key },
-        body: JSON.stringify({ action: "create", cartRevision: cart!.revision, quoteHash }),
+        body: JSON.stringify({ action: "create", cartRevision: cart!.revision, quoteHash, paymentMethod: "CASH_AT_COUNTER" }),
       });
       let response = await submit(cart.quoteHash);
       let result = await response.json();
@@ -115,6 +115,8 @@ export default function CafeMenu({ cafeId, categories }: { cafeId: string; categ
       }
       if (response.ok) location.href = "/orders";
       else if (result.code === "AVAILABILITY_CHANGED" && confirm(t("menu.availabilityChanged"))) location.reload();
+      else if (result.code === "CASH_AT_COUNTER_UNAVAILABLE") setMsg(t("menu.cashUnavailable"));
+      else if (result.code === "PAYMENT_PROVIDER_UNAVAILABLE" || result.code === "ONLINE_PAYMENT_UNAVAILABLE") setMsg(t("menu.onlineUnavailable"));
       else setMsg(result.error || t("menu.orderFailed"));
     } catch (error) {
       setMsg(error instanceof Error ? error.message : t("menu.orderFailed"));

@@ -55,6 +55,7 @@ export const platformAdminRepository = {
           ORDERS_VIEW_JUSTIFIED: "orders.view_justified",
           MESSAGES_VIEW_JUSTIFIED: "messages.view_justified",
           APPLICATIONS_REVIEW: "applications.review",
+          ORDERS_OVERRIDE: "orders.override",
         };
         await tx.auditLog.create({ data: {
           actorId: systemGrantActor, action: "PLATFORM_ADMIN_GRANTED", targetType: "User", targetId: user.id,

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { lockMembership } from "@/lib/access";
 
 const transitions: Record<OrderStatus, OrderStatus[]> = {
-  PENDING: ["ACCEPTED", "REJECTED"], ACCEPTED: ["PREPARING"],
+  PENDING: ["ACCEPTED"], ACCEPTED: ["PREPARING", "REJECTED"],
   PREPARING: ["READY"], READY: ["COMPLETED"],
   COMPLETED: [], REJECTED: [], CANCELLED: [],
 };
@@ -16,6 +16,7 @@ export class DomainError extends Error {
 }
 
 export type CartLine = { itemId: string; quantity: number; modifiers: string[] };
+export type CheckoutPaymentMethod = "CASH_AT_COUNTER" | "ONLINE";
 type PricedLine = {
   itemId: string;
   name: string;
@@ -109,6 +110,16 @@ async function assertPickupOpen(db: Pick<Prisma.TransactionClient, "cafe">, cafe
   if (!open) throw new DomainError("PICKUP_CLOSED", "This café is outside its pickup hours.");
 }
 
+async function assertPaymentAvailable(db: Pick<Prisma.TransactionClient, "cafe">, cafeId: string, method: CheckoutPaymentMethod) {
+  if (method === "ONLINE") {
+    const code = process.env.PAYMENT_PROVIDER ? "ONLINE_PAYMENT_UNAVAILABLE" : "PAYMENT_PROVIDER_UNAVAILABLE";
+    throw new DomainError(code, "Online payment is not available yet. Choose cash at the counter.");
+  }
+  const cafe = await db.cafe.findUnique({ where: { id: cafeId }, select: { pickupEnabled: true } });
+  if (!cafe) throw new DomainError("CAFE_UNAVAILABLE", "This café is not available.");
+  if (!cafe.pickupEnabled) throw new DomainError("CASH_AT_COUNTER_UNAVAILABLE", "This café is not accepting cash-at-counter orders right now.");
+}
+
 function orderInclude() {
   return { lines: true, events: true, payment: true } as const;
 }
@@ -131,10 +142,12 @@ async function createOrderRecord(db: Prisma.TransactionClient, input: {
   key: string;
   fingerprint: string;
   quote: CartQuote;
+  paymentMethod: CheckoutPaymentMethod;
   note?: string;
   cartId?: string;
   cartRevision?: number;
 }) {
+  const autoAccepted = input.paymentMethod === "CASH_AT_COUNTER";
   return db.order.create({
     data: {
       cafeId: input.cafeId,
@@ -143,6 +156,7 @@ async function createOrderRecord(db: Prisma.TransactionClient, input: {
       cartRevision: input.cartRevision,
       idempotencyKey: input.key,
       requestFingerprint: input.fingerprint,
+      status: autoAccepted ? "ACCEPTED" : "PENDING",
       currency: input.quote.currency,
       subtotalMinor: input.quote.subtotal,
       totalMinor: input.quote.total,
@@ -156,8 +170,10 @@ async function createOrderRecord(db: Prisma.TransactionClient, input: {
         currency: line.currency,
         modifiers: line.modifiers as unknown as Prisma.InputJsonValue,
       })) },
-      payment: { create: { amountMinor: input.quote.total, currency: input.quote.currency, method: "PAY_AT_PICKUP" } },
-      events: { create: { actorId: input.actorId, action: "ORDER_PLACED", toStatus: "PENDING" } },
+      payment: { create: { amountMinor: input.quote.total, currency: input.quote.currency, method: input.paymentMethod === "ONLINE" ? "ONLINE" : "PAY_AT_PICKUP" } },
+      events: { create: autoAccepted
+        ? [{ actorId: "system", action: "ORDER_AUTO_ACCEPTED", fromStatus: "PENDING", toStatus: "ACCEPTED", note: "auto-accepted" }]
+        : [{ actorId: input.actorId, action: "ORDER_PLACED", toStatus: "PENDING" }] },
     },
     include: orderInclude(),
   });
@@ -175,9 +191,10 @@ async function resolveDirectRace(actorId: string, key: string, fingerprint: stri
   throw new DomainError("CONFLICT", "Checkout changed during submission. Review your order and try again.");
 }
 
-export async function createPickupOrder(actorId: string, input: { cafeId: string; lines: CartLine[]; idempotencyKey: string; expectedQuoteHash: string; note?: string }) {
+export async function createPickupOrder(actorId: string, input: { cafeId: string; lines: CartLine[]; idempotencyKey: string; expectedQuoteHash: string; paymentMethod?: CheckoutPaymentMethod; note?: string }) {
   if (!input.idempotencyKey || input.idempotencyKey.length > 100) throw new DomainError("INVALID_KEY", "A valid checkout key is required.");
-  const fingerprint = digest({ cafeId: input.cafeId, lines: canonicalLines(input.lines), note: input.note ?? "" });
+  const paymentMethod = input.paymentMethod ?? "CASH_AT_COUNTER";
+  const fingerprint = digest({ cafeId: input.cafeId, lines: canonicalLines(input.lines), paymentMethod, note: input.note ?? "" });
   const existing = await findDirectReplay(actorId, input.idempotencyKey, fingerprint);
   if (existing) return existing;
   const quote = await quoteCart(input.cafeId, input.lines);
@@ -186,8 +203,9 @@ export async function createPickupOrder(actorId: string, input: { cafeId: string
     return await prisma.$transaction(async tx => {
       const current = await buildQuote(tx, input.cafeId, input.lines);
       if (current.quoteHash !== input.expectedQuoteHash) throw new DomainError("PRICE_CHANGED", "Menu prices changed. Review the updated order before placing it.", quoteDetails(current));
+      await assertPaymentAvailable(tx, input.cafeId, paymentMethod);
       await assertPickupOpen(tx, input.cafeId, new Date());
-      return createOrderRecord(tx, { actorId, cafeId: input.cafeId, lines: input.lines, key: input.idempotencyKey, fingerprint, quote: current, note: input.note });
+      return createOrderRecord(tx, { actorId, cafeId: input.cafeId, lines: input.lines, key: input.idempotencyKey, fingerprint, quote: current, paymentMethod, note: input.note });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && ["P2002", "P2034"].includes(error.code)) return resolveDirectRace(actorId, input.idempotencyKey, fingerprint);
@@ -238,7 +256,7 @@ export async function readCart(actorId: string) {
   return cartResponse(cart, quote);
 }
 
-export async function createOrderFromCart(actorId: string, input: { cartRevision: number; expectedQuoteHash: string; idempotencyKey?: string; note?: string }) {
+export async function createOrderFromCart(actorId: string, input: { cartRevision: number; expectedQuoteHash: string; idempotencyKey?: string; paymentMethod?: CheckoutPaymentMethod; note?: string }) {
   if (!Number.isInteger(input.cartRevision) || input.cartRevision < 1 || !/^[a-f0-9]{64}$/.test(input.expectedQuoteHash)) {
     throw new DomainError("INVALID_CHECKOUT", "Review the current cart before placing the order.");
   }
@@ -248,7 +266,8 @@ export async function createOrderFromCart(actorId: string, input: { cartRevision
   const lines = storedLines(cart.lines);
   if (!lines.length) throw new DomainError("EMPTY_CART", "Add an item before checkout.");
   const key = input.idempotencyKey || `cart-${cart.id}-${input.cartRevision}`;
-  const fingerprint = digest({ cartId: cart.id, cartRevision: input.cartRevision, quoteHash: input.expectedQuoteHash, note: input.note ?? "" });
+  const paymentMethod = input.paymentMethod ?? "CASH_AT_COUNTER";
+  const fingerprint = digest({ cartId: cart.id, cartRevision: input.cartRevision, quoteHash: input.expectedQuoteHash, paymentMethod, note: input.note ?? "" });
   const replay = await findCartReplay(actorId, key, cart.id, input.cartRevision);
   if (replay) { checkReplay(replay, fingerprint); return replay; }
   if (cart.revision !== input.cartRevision || cart.checkedOutAt) throw new DomainError("CART_CHANGED", "Your cart changed. Review it before placing the order.");
@@ -261,10 +280,11 @@ export async function createOrderFromCart(actorId: string, input: { cartRevision
       const currentLines = storedLines(current.lines);
       const currentQuote = await buildQuote(tx, current.cafeId, currentLines);
       if (currentQuote.quoteHash !== input.expectedQuoteHash) throw new DomainError("PRICE_CHANGED", "Menu prices changed. Review the updated order before placing it.", quoteDetails(currentQuote));
+      await assertPaymentAvailable(tx, current.cafeId, paymentMethod);
       await assertPickupOpen(tx, current.cafeId, new Date());
       const claimed = await tx.cart.updateMany({ where: { id: current.id, revision: input.cartRevision, checkedOutAt: null }, data: { checkedOutAt: new Date() } });
       if (!claimed.count) throw new DomainError("CART_CHANGED", "Your cart changed. Review it before placing the order.");
-      return createOrderRecord(tx, { actorId, cafeId: current.cafeId, lines: currentLines, key, fingerprint, quote: currentQuote, note: input.note, cartId: current.id, cartRevision: current.revision });
+      return createOrderRecord(tx, { actorId, cafeId: current.cafeId, lines: currentLines, key, fingerprint, quote: currentQuote, paymentMethod, note: input.note, cartId: current.id, cartRevision: current.revision });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
     if (error instanceof DomainError && error.code === "CART_CHANGED") {
@@ -287,6 +307,7 @@ export async function transitionOrder(actorId: string, orderId: string, next: Or
       if (!order) throw new DomainError("NOT_FOUND", "Order not found.");
       await lockMembership(tx, actorId, order.cafeId, next === "COMPLETED" ? ["OWNER"] : roles.filter(role => role === "OWNER" || role === "KITCHEN" || role === "MANAGER"));
       if (order.status !== expectedStatus) throw new DomainError("CONFLICT", "The order changed. Refresh and try again.");
+      if (next === "REJECTED") throw new DomainError("REJECTION_DETAILS_REQUIRED", "Reject the order with a reason code.");
       if (!transitions[order.status].includes(next)) throw new DomainError("INVALID_TRANSITION", `Cannot move an order from ${order.status} to ${next}.`);
       if (next === "COMPLETED" && order.paymentStatus !== "SETTLED") throw new DomainError("SETTLEMENT_REQUIRED", "Record payment at pickup before completing handoff.");
       const updated = await tx.order.updateMany({ where: { id: orderId, status: expectedStatus }, data: { status: next } });
@@ -296,6 +317,66 @@ export async function transitionOrder(actorId: string, orderId: string, next: Or
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") throw new DomainError("CONFLICT", "Another staff member updated this order. Refresh and try again.");
+    throw error;
+  }
+}
+
+export type OrderRejectionCode = "OUT_OF_ITEM" | "CAFE_CLOSED" | "OTHER";
+export type OrderRejectionInput = { reasonCode: OrderRejectionCode; itemIds?: string[]; note?: string; markUnavailable?: boolean };
+
+export async function rejectOrder(actorId: string, orderId: string, input: OrderRejectionInput, platformOverride = false) {
+  const note = input.note?.trim() || null;
+  const itemIds = input.itemIds ?? [];
+  const uniqueItemIds = [...new Set(itemIds)];
+  if (input.reasonCode === "OUT_OF_ITEM" && (!uniqueItemIds.length || uniqueItemIds.length !== itemIds.length)) {
+    throw new DomainError("INVALID_REJECTION", "Select at least one unique unavailable item.");
+  }
+  if (input.reasonCode === "OTHER" && (!note || note.length < 10)) {
+    throw new DomainError("INVALID_REJECTION", "Enter a reason of at least 10 characters.");
+  }
+  if ((note?.length ?? 0) > 200 || (input.reasonCode !== "OUT_OF_ITEM" && itemIds.length) || (input.markUnavailable && input.reasonCode !== "OUT_OF_ITEM")) {
+    throw new DomainError("INVALID_REJECTION", "The rejection details are invalid.");
+  }
+
+  try {
+    return await prisma.$transaction(async tx => {
+      const order = await tx.order.findUnique({ where: { id: orderId }, include: { lines: { select: { menuItemId: true } } } });
+      if (!order) throw new DomainError("NOT_FOUND", "Order not found.");
+      if (!platformOverride) await lockMembership(tx, actorId, order.cafeId, ["OWNER", "MANAGER"]);
+      if (order.status !== "ACCEPTED" || !transitions[order.status].includes("REJECTED")) {
+        throw new DomainError("INVALID_TRANSITION", "Only accepted orders can be rejected.");
+      }
+      if (input.reasonCode === "OUT_OF_ITEM") {
+        const orderItemIds = new Set(order.lines.map(line => line.menuItemId).filter((value): value is string => value !== null));
+        if (uniqueItemIds.some(id => !orderItemIds.has(id))) throw new DomainError("INVALID_REJECTION", "Select an item from this order.");
+      }
+      const changed = await tx.order.updateMany({
+        where: { id: orderId, status: "ACCEPTED" },
+        data: { status: "REJECTED", rejectionCode: input.reasonCode, rejectionNote: note, rejectedById: actorId, rejectedAt: new Date() },
+      });
+      if (!changed.count) throw new DomainError("CONFLICT", "The order changed. Refresh and try again.");
+      if (input.markUnavailable && uniqueItemIds.length) {
+        const updated = await tx.menuItem.updateMany({ where: { id: { in: uniqueItemIds }, cafeId: order.cafeId }, data: { available: false } });
+        if (updated.count !== uniqueItemIds.length) throw new DomainError("INVALID_REJECTION", "An unavailable item no longer exists.");
+      }
+      const details = { reasonCode: input.reasonCode, note, itemIds: uniqueItemIds, markUnavailable: input.markUnavailable === true, platformOverride };
+      await tx.orderEvent.create({ data: { orderId, actorId, fromStatus: "ACCEPTED", toStatus: "REJECTED", action: "ORDER_REJECTED", note: note ?? input.reasonCode } });
+      await tx.auditLog.create({
+        data: {
+          actorId,
+          action: platformOverride ? "ORDER_REJECTION_OVERRIDE" : "ORDER_REJECTED",
+          targetType: "Order",
+          targetId: orderId,
+          reason: note ?? input.reasonCode,
+          details: details as Prisma.InputJsonValue,
+        },
+      });
+      return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude() });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") {
+      throw new DomainError("CONFLICT", "The order changed. Refresh and try again.");
+    }
     throw error;
   }
 }

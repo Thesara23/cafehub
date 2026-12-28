@@ -36,4 +36,13 @@ describe("admin permission-scoped controls", () => {
     expect(markup).not.toContain("Platform settings");
     expect(markup).not.toContain("The permission is ready; platform settings controls are not implemented yet.");
   });
+
+  it("renders order rejection controls only with orders.override", () => {
+    const denied = renderToStaticMarkup(createElement(Admin, { cafes: [], permissions: ["orders.view_justified"] }));
+    const allowed = renderToStaticMarkup(createElement(Admin, { cafes: [], permissions: ["orders.override"] }));
+
+    expect(denied).not.toContain("Reject an order");
+    expect(allowed).toContain("Reject an order");
+    expect(allowed).toContain("name=\"orderId\"");
+  });
 });
