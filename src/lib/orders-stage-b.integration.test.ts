@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { PlatformPermissionCode, PrismaClient, Role } from "@prisma/client";
 import { GET as ordersGet, POST as ordersPost } from "@/app/api/orders/route";
 import { GET as catalogMenuGet } from "@/app/api/catalog/[slug]/menu/route";
+import { GET as receiptGet } from "@/app/api/receipts/[orderId]/route";
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route";
 import { createSessionToken } from "@/lib/auth";
 import { requireTestDatabase } from "@/lib/environment";
@@ -55,6 +56,21 @@ async function patchOrder(token: string, id: string, body: unknown) {
   }), { params: Promise.resolve({ id }) });
 }
 
+async function getReceipt(token: string, orderId: string, reason?: string) {
+  const query = reason ? `?reason=${encodeURIComponent(reason)}` : "";
+  return receiptGet(new Request(`http://cafehub.test/api/receipts/${orderId}${query}`, { headers: { authorization: `Bearer ${token}` } }), { params: Promise.resolve({ orderId }) });
+}
+
+async function completeOrder() {
+  const created = await createOrder(customerToken);
+  const { id } = await created.json() as { id: string };
+  expect((await patchOrder(ownerToken, id, { action: "transition", status: "PREPARING", expectedStatus: "ACCEPTED" })).status).toBe(200);
+  expect((await patchOrder(ownerToken, id, { action: "transition", status: "READY", expectedStatus: "PREPARING" })).status).toBe(200);
+  expect((await patchOrder(ownerToken, id, { action: "settle" })).status).toBe(200);
+  expect((await patchOrder(ownerToken, id, { action: "transition", status: "COMPLETED", expectedStatus: "READY" })).status).toBe(200);
+  return id;
+}
+
 beforeEach(async () => {
   vi.unstubAllEnvs();
   const tag = randomUUID();
@@ -93,6 +109,85 @@ describe("Stage B order integrity through HTTP route handlers", () => {
     const order = await response.json() as { id: string; status: string };
     expect(order.status).toBe("ACCEPTED");
     expect(await db.orderEvent.findFirst({ where: { orderId: order.id } })).toMatchObject({ actorId: "system", action: "ORDER_AUTO_ACCEPTED", fromStatus: "PENDING", toStatus: "ACCEPTED", note: "auto-accepted" });
+  });
+
+  it("creates exactly one receipt from stored totals and item snapshots when pickup completes", async () => {
+    const orderId = await completeOrder();
+    const receipts = await db.receipt.findMany({ where: { orderId } });
+    expect(receipts).toHaveLength(1);
+    expect(receipts[0]).toMatchObject({ orderId, cafeId, subtotalMinor: 100, totalMinor: 100, currency: "IRR", paymentMethod: "PAY_AT_PICKUP", customerName: "Customer" });
+    expect(receipts[0].itemsSnapshot).toMatchObject([{ itemName: "A", quantity: 1, unitPriceMinor: 100, lineTotalMinor: 100, currency: "IRR" }]);
+  });
+
+  it("does not create another receipt when completion is retried", async () => {
+    const orderId = await completeOrder();
+    expect((await patchOrder(ownerToken, orderId, { action: "transition", status: "COMPLETED", expectedStatus: "READY" })).status).toBe(409);
+    expect(await db.receipt.count({ where: { orderId } })).toBe(1);
+  });
+
+  it("does not create receipts for rejected or cancelled orders", async () => {
+    const rejectedResponse = await createOrder(customerToken);
+    const { id: rejectedId } = await rejectedResponse.json() as { id: string };
+    expect((await patchOrder(ownerToken, rejectedId, { action: "reject", reasonCode: "CAFE_CLOSED" })).status).toBe(200);
+
+    const otherCustomer = await db.user.create({ data: { name: "Customer Two", email: `customer-two-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.accountApplication.create({ data: { userId: otherCustomer.id, requestedRole: "CUSTOMER", status: "APPROVED" } });
+    const cancelledResponse = await createOrder(await createSessionToken(otherCustomer.id));
+    const { id: cancelledId } = await cancelledResponse.json() as { id: string };
+    await db.order.update({ where: { id: cancelledId }, data: { status: "PENDING" } });
+    expect((await patchOrder(await createSessionToken(otherCustomer.id), cancelledId, { action: "cancel" })).status).toBe(200);
+    expect(await db.receipt.count({ where: { orderId: { in: [rejectedId, cancelledId] } } })).toBe(0);
+  });
+
+  it("keeps receipt item prices unchanged after menu prices change", async () => {
+    const orderId = await completeOrder();
+    const before = await db.receipt.findUniqueOrThrow({ where: { orderId } });
+    await db.menuItem.update({ where: { id: itemA }, data: { priceMinor: 500 } });
+    const response = await getReceipt(customerToken, orderId);
+    const after = await response.json() as typeof before;
+    expect(response.status).toBe(200);
+    expect(after.itemsSnapshot).toEqual(before.itemsSnapshot);
+    expect(after.totalMinor).toBe(before.totalMinor);
+  });
+
+  it("scopes receipt reads to the customer, café owners, and managers", async () => {
+    const orderId = await completeOrder();
+    expect((await getReceipt(customerToken, orderId)).status).toBe(200);
+
+    const otherCustomer = await db.user.create({ data: { name: "Other customer", email: `other-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.accountApplication.create({ data: { userId: otherCustomer.id, requestedRole: "CUSTOMER", status: "APPROVED" } });
+    expect((await getReceipt(await createSessionToken(otherCustomer.id), orderId)).status).toBe(404);
+
+    const manager = await db.user.create({ data: { name: "Receipt manager", email: `manager-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.cafeMembership.create({ data: { userId: manager.id, cafeId, role: Role.MANAGER } });
+    expect((await getReceipt(await createSessionToken(manager.id), orderId)).status).toBe(200);
+    expect((await getReceipt(ownerToken, orderId)).status).toBe(200);
+
+    const kitchen = await db.user.create({ data: { name: "Receipt kitchen", email: `kitchen-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.cafeMembership.create({ data: { userId: kitchen.id, cafeId, role: Role.KITCHEN } });
+    expect((await getReceipt(await createSessionToken(kitchen.id), orderId)).status).toBe(403);
+
+    const waiter = await db.user.create({ data: { name: "Receipt waiter", email: `waiter-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.cafeMembership.create({ data: { userId: waiter.id, cafeId, role: Role.WAITER } });
+    expect((await getReceipt(await createSessionToken(waiter.id), orderId)).status).toBe(403);
+  });
+
+  it("requires admin override and justified-view permission, reason, and audit for receipt access", async () => {
+    const orderId = await completeOrder();
+    async function adminWith(permissions: PlatformPermissionCode[]) {
+      const user = await db.user.create({ data: { name: "Receipt admin", email: `receipt-admin-${randomUUID()}@test.invalid`, passwordHash: "fixture-only", platformRole: "ADMIN" } });
+      await db.platformPermission.createMany({ data: permissions.map(permission => ({ userId: user.id, permission, grantedById: "receipt-test" })) });
+      return { userId: user.id, token: await createSessionToken(user.id) };
+    }
+    const viewOnly = await adminWith([PlatformPermissionCode.ORDERS_VIEW_JUSTIFIED]);
+    const overrideOnly = await adminWith([PlatformPermissionCode.ORDERS_OVERRIDE]);
+    expect((await getReceipt(viewOnly.token, orderId, "Support receipt review reason.")).status).toBe(403);
+    expect((await getReceipt(overrideOnly.token, orderId, "Support receipt review reason.")).status).toBe(403);
+
+    const admin = await adminWith([PlatformPermissionCode.ORDERS_OVERRIDE, PlatformPermissionCode.ORDERS_VIEW_JUSTIFIED]);
+    expect((await getReceipt(admin.token, orderId, "short")).status).toBe(400);
+    expect((await getReceipt(admin.token, orderId, "Support receipt review reason.")).status).toBe(200);
+    expect(await db.auditLog.count({ where: { actorId: admin.userId, action: "RECEIPT_VIEWED", targetType: "Receipt" } })).toBe(1);
   });
 
   it("allows production checkout with cash at the counter when the café has pickup enabled", async () => {

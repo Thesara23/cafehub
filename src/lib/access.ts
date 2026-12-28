@@ -13,7 +13,8 @@ export type AuthorizationAction =
   | "cafe.order.prepare"
   | "cafe.order.settle"
   | "cafe.order.handoff"
-  | "cafe.order.reject";
+  | "cafe.order.reject"
+  | "cafe.receipts.read";
 
 const cafeRoles: Partial<Record<AuthorizationAction, Role[]>> = {
   "cafe.manage": ["OWNER"],
@@ -24,6 +25,7 @@ const cafeRoles: Partial<Record<AuthorizationAction, Role[]>> = {
   "cafe.order.settle": ["OWNER"],
   "cafe.order.handoff": ["OWNER"],
   "cafe.order.reject": ["OWNER", "MANAGER"],
+  "cafe.receipts.read": ["OWNER", "MANAGER"],
 };
 
 export class AuthorizationError extends Error {

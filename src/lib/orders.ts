@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { Prisma, type OrderStatus, type Role } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { lockMembership } from "@/lib/access";
@@ -312,6 +312,20 @@ export async function transitionOrder(actorId: string, orderId: string, next: Or
       if (next === "COMPLETED" && order.paymentStatus !== "SETTLED") throw new DomainError("SETTLEMENT_REQUIRED", "Record payment at pickup before completing handoff.");
       const updated = await tx.order.updateMany({ where: { id: orderId, status: expectedStatus }, data: { status: next } });
       if (!updated.count) throw new DomainError("CONFLICT", "Another staff member updated this order. Refresh and try again.");
+      if (next === "COMPLETED" && !await tx.receipt.findUnique({ where: { orderId }, select: { id: true } })) {
+        const snapshot = await tx.order.findUniqueOrThrow({ where: { id: orderId }, include: { lines: true, customer: { select: { name: true } } } });
+        await tx.receipt.create({ data: {
+          orderId,
+          receiptNumber: `CH-${randomUUID().toUpperCase()}`,
+          cafeId: order.cafeId,
+          subtotalMinor: order.subtotalMinor,
+          totalMinor: order.totalMinor,
+          currency: order.currency,
+          paymentMethod: order.paymentMethod,
+          itemsSnapshot: snapshot.lines.map(line => ({ itemName: line.itemName, quantity: line.quantity, unitPriceMinor: line.unitPriceMinor, lineTotalMinor: line.lineTotalMinor, currency: line.currency, modifiers: line.modifiers })) as Prisma.InputJsonValue,
+          customerName: snapshot.customer.name,
+        } });
+      }
       await tx.orderEvent.create({ data: { orderId, actorId, fromStatus: order.status, toStatus: next, action: "STATUS_CHANGED", note } });
       return tx.order.findUniqueOrThrow({ where: { id: orderId }, include: orderInclude() });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });

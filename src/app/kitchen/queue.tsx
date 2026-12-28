@@ -13,6 +13,7 @@ export type StaffOrder = {
   createdAt: string | Date;
   note: string;
   canReject: boolean;
+  canViewReceipt: boolean;
   cafe: { name: string };
   lines: { menuItemId: string | null; itemName: string; quantity: number; modifiers: { name: string }[] }[];
 };
@@ -59,7 +60,7 @@ export function RejectOrderButton({ canReject, status, label, disabled, onClick 
   return <button className="btn secondary" disabled={disabled} onClick={onClick}>{label}</button>;
 }
 
-export default function Kitchen({ initialOrders = [] }: { initialOrders?: StaffOrder[] }) {
+export default function Kitchen({ initialOrders = [], hideCompleted = false }: { initialOrders?: StaffOrder[]; hideCompleted?: boolean }) {
   const { locale, t } = useLanguage();
   const [orders, setOrders] = useState<Order[]>(initialOrders);
   const [error, setError] = useState("");
@@ -87,9 +88,10 @@ export default function Kitchen({ initialOrders = [] }: { initialOrders?: StaffO
     finally { setBusy(null); }
   }
   const statusText = (status: string) => t(`order.status.${status}` as MessageKey);
+  const visibleOrders = hideCompleted ? orders.filter(order => order.status !== "COMPLETED") : orders;
   return <>
     {error && <p className="notice error" role="alert">{error}</p>}
-    {orders.length ? <div className="queue">{orders.map(order => <article className="panel" key={order.id}>
+    {visibleOrders.length ? <div className="queue">{visibleOrders.map(order => <article className="panel" key={order.id}>
       <div className="eyebrow">{order.cafe.name}</div>
       <div className="cardfoot"><h2>{statusText(order.status)}</h2><span className="small">{new Date(order.createdAt).toLocaleTimeString(locale === "fa" ? "fa-IR" : "en-US")}</span></div>
       {order.lines.map((line, index) => <div className="orderrow" key={index}><b>{line.quantity} ×</b><span style={{ flex: 1 }}>{line.itemName}<div className="small">{line.modifiers.map(modifier => modifier.name).join(", ")}</div></span></div>)}
@@ -99,6 +101,7 @@ export default function Kitchen({ initialOrders = [] }: { initialOrders?: StaffO
         {next[order.status] && <button className="btn" disabled={busy === order.id || (order.status === "READY" && order.paymentStatus !== "SETTLED")} title={order.status === "READY" && order.paymentStatus !== "SETTLED" ? t("kitchen.recordPaymentFirst") : ""} onClick={() => void action(order, { action: "transition", status: next[order.status], expectedStatus: order.status })}>{t(label[order.status])}</button>}
         {order.paymentStatus === "UNPAID" && order.status === "READY" && <button className="btn secondary" disabled={busy === order.id} onClick={() => void action(order, { action: "settle" })}>{t("kitchen.recordPayment")}</button>}
         <RejectOrderButton canReject={order.canReject} status={order.status} label={t("orders.rejection.open")} disabled={busy === order.id} onClick={() => setRejecting(rejecting === order.id ? null : order.id)}/>
+        {order.status === "COMPLETED" && order.canViewReceipt && <a className="btn secondary" href={`/receipts/${order.id}`}>{t("receipt.view")}</a>}
       </div>
       {rejecting === order.id && order.canReject && order.status === "ACCEPTED" && <RejectForm order={order} close={() => setRejecting(null)} submit={input => action(order, { action: "reject", ...input })}/>}
     </article>)}</div> : <div className="empty">{t("kitchen.empty")}</div>}

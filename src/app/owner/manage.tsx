@@ -8,11 +8,12 @@ import StaffOrderQueue, { type StaffOrder } from "../kitchen/queue";
 type Item = { id: string; name: string; description: string; priceMinor: number; currency: string; available: boolean; modifierGroups: { id: string; name: string; options: { id: string; name: string; priceDeltaMinor: number; available: boolean }[] }[] };
 type Category = { id: string; name: string; items: Item[] };
 type Cafe = { id: string; name: string; membershipRole: "OWNER" | "MANAGER"; description: string; address: string; city: string; quiet: string; wifi: string; outdoorSeating: string; accessible: string; timezone: string; pickupEnabled: boolean; openingHours: { dayOfWeek: number; openMinute: number; closeMinute: number }[]; closures: { id: string; startsAt: Date | string; endsAt: Date | string; reason: string }[]; categories: Category[] };
+type CompletedOrder = { id: string; updatedAt: Date | string; totalMinor: number; currency: string };
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
 const timeValue = (minute: number | undefined) => minute === undefined ? "09:00" : minute >= 1440 ? "00:00" : `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 const minuteValue = (value: FormDataEntryValue, end = false) => { const [hours, minutes] = String(value).split(":").map(Number); const minute = hours * 60 + minutes; return end && minute === 0 ? 1440 : minute; };
 
-export default function Owner({ cafes, initialOrders = [] }: { cafes: Cafe[]; initialOrders?: StaffOrder[] }) {
+export default function Owner({ cafes, initialOrders = [], completedOrders = [] }: { cafes: Cafe[]; initialOrders?: StaffOrder[]; completedOrders?: CompletedOrder[] }) {
   const { locale, t } = useLanguage();
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -87,6 +88,17 @@ export default function Owner({ cafes, initialOrders = [] }: { cafes: Cafe[]; in
       <form className="orderrow" onSubmit={e => { e.preventDefault(); const f = e.currentTarget; save(cafe.id, { action: "newCategory", ...values(f) }); f.reset(); }}><input name="name" aria-label={t("owner.newCategory")} placeholder={t("owner.newCategory")} required/><button className="btn secondary">{t("owner.addCategory")}</button></form>
       {cafe.categories.length > 0 && <form className="orderrow" onSubmit={e => { e.preventDefault(); const f = e.currentTarget; save(cafe.id, { action: "newItem", ...values(f) }); f.reset(); }}><select aria-label={t("owner.category")} name="categoryId" required>{cafe.categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select><input name="name" aria-label={t("owner.itemName")} placeholder={t("owner.itemName")} required/><input name="priceMinor" aria-label={t("owner.price")} type="number" min="0" max="2147483647" placeholder={t("owner.price")} required/><input name="currency" defaultValue="IRR" aria-label={t("owner.currency")} maxLength={3} pattern="[A-Z]{3}"/><button className="btn">{t("owner.addItem")}</button></form>}
     </section>)}
-    <section className="panel"><h2>{t("orders.subtitle")}</h2><StaffOrderQueue initialOrders={initialOrders}/></section>
+    {cafes.some(cafe => cafe.membershipRole === "OWNER" || cafe.membershipRole === "MANAGER") && <>
+      <section className="panel"><h2>{t("orders.subtitle")}</h2><StaffOrderQueue initialOrders={initialOrders} hideCompleted/></section>
+      <section className="panel" aria-labelledby="completed-orders-heading">
+        <h2 id="completed-orders-heading">{t("owner.completed.title")}</h2>
+        {completedOrders.length === 0 ? <p className="empty">{t("owner.completed.empty")}</p> : completedOrders.map(order => <article className="orderrow" key={order.id}>
+          <span>{t("owner.completed.order")}: <bdi dir="ltr">{order.id}</bdi></span>
+          <span>{t("owner.completed.time")}: {new Date(order.updatedAt).toLocaleString(locale === "fa" ? "fa-IR" : "en-US")}</span>
+          <strong>{t("owner.completed.total")}: {new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en-US").format(order.totalMinor)} {order.currency}</strong>
+          <a className="btn secondary" href={`/receipts/${encodeURIComponent(order.id)}`}>{t("receipt.view")}</a>
+        </article>)}
+      </section>
+    </>}
   </>;
 }

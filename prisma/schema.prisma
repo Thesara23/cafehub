@@ -444,6 +444,22 @@ model OrderLine {
   menuItem       MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
 }
 
+model Receipt {
+  id             String        @id @default(cuid())
+  orderId        String        @unique
+  receiptNumber  String        @unique
+  cafeId         String
+  subtotalMinor  Int
+  totalMinor     Int
+  currency       String
+  paymentMethod  PaymentMethod
+  itemsSnapshot  Json
+  customerName   String
+  issuedAt       DateTime      @default(now())
+
+  @@index([cafeId])
+}
+
 model Cart {
   id           String    @id @default(cuid())
   userId       String    @unique
