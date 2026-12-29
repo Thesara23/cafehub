@@ -21,10 +21,10 @@ const cafeRoles: Partial<Record<AuthorizationAction, Role[]>> = {
   "cafe.staff.read": ["OWNER", "MANAGER"],
   "cafe.staff.manage": ["OWNER"],
   "cafe.orders.read": ["OWNER", "KITCHEN", "MANAGER"],
-  "cafe.order.prepare": ["OWNER", "KITCHEN", "MANAGER"],
+  "cafe.order.prepare": ["OWNER", "KITCHEN"],
   "cafe.order.settle": ["OWNER"],
   "cafe.order.handoff": ["OWNER"],
-  "cafe.order.reject": ["OWNER", "MANAGER"],
+  "cafe.order.reject": ["OWNER"],
   "cafe.receipts.read": ["OWNER", "MANAGER"],
 };
 

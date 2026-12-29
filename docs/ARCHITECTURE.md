@@ -35,15 +35,17 @@ Current ordering and café-management handlers predate the service split; Phase 
 
 | Action | OWNER | MANAGER | KITCHEN | WAITER | USER |
 | --- | --- | --- | --- | --- | --- |
-| Manage café profile and menu | Yes | Yes | No | No | No |
+| Manage café profile, menu and pickup settings | Yes | No | No | No | No |
 | Read pickup queue | Yes | Yes | Yes | No | No |
-| Accept/reject and prepare orders | Yes | Yes | Yes | No | No |
+| Accept pending; advance accepted to preparing and preparing to ready | Yes | No | Yes | No | No |
+| Reject accepted orders with a reason | Yes | No | No | No | No |
 | Manage staff membership | Yes | No | No | No | No |
-| Settle pay-at-pickup | Yes | No | No | No | No |
+| Mark pickup payment paid (settle) | Yes | No | No | No | No |
 | Complete pickup handoff | Yes | No | No | No | No |
+| List café receipts and view individual receipts | Yes | Yes | No | No | Own receipt only |
 | Platform verification/moderation | No | No | No | No | ADMIN only |
 
-Waiter access remains reserved for a later dine-in workflow. A waiter membership alone grants no pickup or other café operation. Customers can access only their own orders.
+Cash-at-counter orders start `ACCEPTED` and remain unpaid until the OWNER marks payment paid. Receipt snapshots are created when a paid order reaches `COMPLETED`; customers can read only their own receipts. Owners and managers can list receipts for assigned cafés through `GET /api/cafes/[id]/receipts`. Waiter access remains reserved for a later dine-in workflow. A waiter membership alone grants no pickup or other café operation.
 
 ## Identity email delivery
 

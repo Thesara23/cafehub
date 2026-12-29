@@ -51,6 +51,6 @@ export default async function OwnerPage() {
     orderBy: { updatedAt: "desc" },
     take: 20,
   });
-  const initialOrders: StaffOrder[] = orders.map(order => ({ ...order, canReject: order.status === "ACCEPTED", canViewReceipt: true, lines: order.lines.map(line => ({ ...line, modifiers: line.modifiers as { name: string }[] })) }));
+  const initialOrders: StaffOrder[] = orders.map(order => ({ ...order, canPrepare: true, canSettle: true, canReject: order.status === "ACCEPTED", canViewReceipt: true, lines: order.lines.map(line => ({ ...line, modifiers: line.modifiers as { name: string }[] })) }));
   return <main className="wrap"><div className="pagehead"><div className="eyebrow">{t("owner.title", locale)}</div><h1>{t("owner.yourCafes", locale)}</h1></div><Owner cafes={memberships.map(membership => ({ ...membership.cafe, membershipRole: "OWNER" as const }))} initialOrders={initialOrders} completedOrders={completedOrders}/></main>;
 }

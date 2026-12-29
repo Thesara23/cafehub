@@ -11,7 +11,11 @@ process.env.DATABASE_URL = value;
 process.env.CAFEHUB_SEED_PASSWORD = randomBytes(24).toString("base64url");
 function run(command) {
   const result = spawnSync(command, { shell: true, env: process.env, stdio: "inherit" });
-  if (result.status) process.exit(result.status || 1);
+  if (result.error || result.signal) {
+    console.error("Could not complete the integration command.");
+    process.exit(1);
+  }
+  if (result.status !== 0) process.exit(result.status ?? 1);
 }
 if (process.argv.includes("--schema-only")) {
   console.log("BLOCKED HISTORY FALLBACK: schema push; this is NOT migrate deploy verification.");

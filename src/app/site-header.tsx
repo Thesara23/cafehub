@@ -4,12 +4,13 @@ import Link from "next/link";
 import SignOut from "./sign-out";
 import { LanguageSwitch, useLanguage } from "./language-provider";
 
-export default function SiteHeader({ userName, approved, canOrder, canManageCafes, canUseStaff, hasPlatformAccess }: {
+export default function SiteHeader({ userName, approved, canOrder, canManageCafes, canUseStaff, canViewReceipts, hasPlatformAccess }: {
   userName: string | null;
   approved: boolean;
   canOrder: boolean;
   canManageCafes: boolean;
   canUseStaff: boolean;
+  canViewReceipts: boolean;
   hasPlatformAccess: boolean;
 }) {
   const { t } = useLanguage();
@@ -21,6 +22,7 @@ export default function SiteHeader({ userName, approved, canOrder, canManageCafe
         {approved ? <>
           {canOrder && <Link href="/orders">{t("nav.orders")}</Link>}
           <Link href="/profile">{t("nav.profile")}</Link>
+          {canViewReceipts && <Link href="/receipts">{t("nav.receipts")}</Link>}
           {canUseStaff && <Link href="/kitchen">{t("nav.staff")}</Link>}
           {canManageCafes && <Link href="/owner">{t("nav.manage")}</Link>}
           {hasPlatformAccess && <Link href="/admin">{t("nav.admin")}</Link>}

@@ -58,6 +58,7 @@ export const identityRepository = {
 
   async issuePasswordReset(userId: string, tokenHash: string, expiresAt: Date, now: Date) {
     await prisma.$transaction(async tx => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`);
       await tx.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
       await tx.passwordResetToken.create({ data: { userId, tokenHash, expiresAt } });
     });
@@ -67,6 +68,7 @@ export const identityRepository = {
     return prisma.$transaction(async tx => {
       const token = await tx.passwordResetToken.findUnique({ where: { tokenHash }, select: { id: true, userId: true, expiresAt: true, usedAt: true } });
       if (!token || token.usedAt || token.expiresAt <= now) return false;
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${token.userId} FOR UPDATE`);
       const claimed = await tx.passwordResetToken.updateMany({ where: { id: token.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
       if (claimed.count !== 1) return false;
       await tx.user.update({ where: { id: token.userId }, data: { passwordHash, sessionVersion: { increment: 1 } } });
@@ -77,6 +79,7 @@ export const identityRepository = {
 
   async issueEmailVerification(userId: string, tokenHash: string, expiresAt: Date, now: Date) {
     await prisma.$transaction(async tx => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`);
       await tx.emailVerificationToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
       await tx.emailVerificationToken.create({ data: { userId, tokenHash, expiresAt } });
     });
@@ -86,6 +89,7 @@ export const identityRepository = {
     return prisma.$transaction(async tx => {
       const token = await tx.emailVerificationToken.findUnique({ where: { tokenHash }, select: { id: true, userId: true, expiresAt: true, usedAt: true } });
       if (!token || token.usedAt || token.expiresAt <= now) return false;
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id" = ${token.userId} FOR UPDATE`);
       const claimed = await tx.emailVerificationToken.updateMany({ where: { id: token.id, usedAt: null, expiresAt: { gt: now } }, data: { usedAt: now } });
       if (claimed.count !== 1) return false;
       await tx.user.update({ where: { id: token.userId }, data: { emailVerifiedAt: now } });

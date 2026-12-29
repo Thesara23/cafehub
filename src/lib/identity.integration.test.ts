@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
+import { identityRepository } from "./identity/repository";
 import { performance } from "node:perf_hooks";
 import bcrypt from "bcryptjs";
 import { PrismaClient, Role } from "@prisma/client";
@@ -274,6 +275,22 @@ describe("Phase 2A identity", () => {
     expect((await login(request("/login", { email: account, password: "CafeHub-changed-password-2033" }))).status).toBe(200);
   });
 
+  it("keeps one unused token per purpose when requests overlap", async () => {
+    const user = await createFixtureUser("Concurrent tokens");
+    const now = new Date();
+    const expires = new Date(now.getTime() + 60_000);
+    const hash = () => createHash("sha256").update(randomUUID()).digest("hex");
+    await Promise.all([
+      identityRepository.issuePasswordReset(user.id, hash(), expires, now),
+      identityRepository.issuePasswordReset(user.id, hash(), expires, now),
+      identityRepository.issueEmailVerification(user.id, hash(), expires, now),
+      identityRepository.issueEmailVerification(user.id, hash(), expires, now),
+    ]);
+    const active = { userId: user.id, usedAt: null };
+    expect(await db.passwordResetToken.count({ where: active })).toBe(1);
+    expect(await db.emailVerificationToken.count({ where: active })).toBe(1);
+  });
+
   it("verifies email once, invalidates a prior verification token, and rejects expiry", async () => {
     const account = email();
     await register(request("/register", { name: "Verify User", email: account, password: strongPassword, requestedRole: "CUSTOMER" }));
@@ -333,7 +350,7 @@ describe("Phase 2A role and café isolation", () => {
     expect((await getOrder(request(`/orders/${order.id}`, undefined, auth(customerToken)), routeParams(order.id))).status).toBe(200);
   });
 
-  it("limits KITCHEN and WAITER to their café and gives MANAGER only documented pickup actions", async () => {
+  it("limits KITCHEN and WAITER to their café and denies MANAGER order changes", async () => {
     const cafeA = await db.cafe.create({ data: { slug: randomUUID(), name: "Role A", city: "Test", address: "A" } });
     const cafeB = await db.cafe.create({ data: { slug: randomUUID(), name: "Role B", city: "Test", address: "B" } });
     const kitchen = await createFixtureUser("Kitchen A");
@@ -372,7 +389,7 @@ describe("Phase 2A role and café isolation", () => {
     expect((await manageCafe(request("/manage", { action: "daySchedule", dayOfWeek: 1, closed: false, openMinute: 540, closeMinute: 1020 }, auth(managerToken)), routeParams(cafeA.id))).status).toBe(403);
     expect((await staffOrders(request("/staff", undefined, auth(managerToken)))).status).toBe(200);
     const managerPatch = request(`/orders/${ownOrder.id}`, { action: "transition", status: "ACCEPTED", expectedStatus: "PENDING" }, auth(managerToken), "PATCH");
-    expect((await patchOrder(managerPatch, routeParams(ownOrder.id))).status).toBe(200);
+    expect((await patchOrder(managerPatch, routeParams(ownOrder.id))).status).toBe(403);
     const managerSettle = request(`/orders/${ownOrder.id}`, { action: "settle" }, auth(managerToken), "PATCH");
     expect((await patchOrder(managerSettle, routeParams(ownOrder.id))).status).toBe(403);
     const managerHandoff = request(`/orders/${ownOrder.id}`, { action: "transition", status: "COMPLETED" }, auth(managerToken), "PATCH");

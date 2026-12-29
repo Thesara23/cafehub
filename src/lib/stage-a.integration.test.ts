@@ -77,10 +77,16 @@ describe("Stage A auth and transport", () => {
   it("seed twice preserves edited fixture values", async () => {
     const run = () => seedDevelopment(db);
     await run();
-    await db.cafe.update({ where: { slug: "roshan-house" }, data: { description: "edited", verified: false, published: false } });
+    const cafe = await db.cafe.update({ where: { slug: "roshan-house" }, data: { description: "edited", verified: false, published: false, pickupEnabled: false, timezone: "UTC" } });
+    const admin = await db.user.update({ where: { email: "admin@cafehub.test" }, data: { platformRole: "USER" } });
+    await db.cafeMembership.deleteMany({ where: { cafeId: cafe.id, role: "KITCHEN" } });
+    await db.cafeOpeningHour.updateMany({ where: { cafeId: cafe.id }, data: { openMinute: 600 } });
     await db.menuItem.update({ where: { id: "roshan-house-cardamom-latte" }, data: { priceMinor: 123, available: false } });
     await run();
-    expect(await db.cafe.findUnique({ where: { slug: "roshan-house" } })).toMatchObject({ description: "edited", verified: false, published: false });
+    expect(await db.cafe.findUnique({ where: { slug: "roshan-house" } })).toMatchObject({ description: "edited", verified: false, published: false, pickupEnabled: false, timezone: "UTC" });
+    expect(await db.user.findUniqueOrThrow({ where: { id: admin.id } })).toMatchObject({ platformRole: "USER" });
+    expect(await db.cafeMembership.count({ where: { cafeId: cafe.id, role: "KITCHEN" } })).toBe(0);
+    expect(await db.cafeOpeningHour.count({ where: { cafeId: cafe.id, openMinute: 600 } })).toBe(7);
     expect(await db.menuItem.findUnique({ where: { id: "roshan-house-cardamom-latte" } })).toMatchObject({ priceMinor: 123, available: false });
   });
 });

@@ -9,6 +9,8 @@ Statuses require recorded gate evidence. Earlier numeric labels incorrectly call
 | 2A | DONE | CONFIG_CLEANUP.md: all pre-commit checks passed, 12 unit and 43 integration tests. |
 | 2A-fix | DONE | VERIFICATION_PHASE_2A_FIX.md: Gate PASSED for automated and live HTTP checks. |
 | 2B | DONE | VERIFICATION_PHASE_2B.md: automated gate passed; owner confirmed manually: email verification, reset, deletion, TOTP, export. |
+| Stage B | DONE | VERIFICATION_STAGE_B.md records the order-integrity gate; current cash/rejection/receipt rules are documented in ADR-0008. Receipt-list route coverage is not included in that verification. |
+| Receipt access follow-up | IN_PROGRESS | Owner completed-order links exist; individual receipt reads allow OWNER/MANAGER. Café receipt-list API and manager UI are implemented. The verification for this follow-up is separate from Stage B. |
 | 3 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |
 | 4 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |
 | 5 | TODO | PROJECT_MASTER.md backlog; no completed gate evidence. Phase 3 has not started. |

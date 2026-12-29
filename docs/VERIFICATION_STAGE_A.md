@@ -55,7 +55,7 @@ Commands below omit environment values. TEST_DATABASE_URL always points to the i
 | git check-ignore .env | .env |
 | git diff --check | Exit 0; line-ending notices only |
 
-Live HTTP/startup smoke result lines:
+Historical HTTP/startup results follow. The current `scripts/stage-a-smoke.mjs` checks the production email guard only.
 
 - PASS startup refuses missing SESSION_SECRET
 - PASS startup refuses short SESSION_SECRET
@@ -134,7 +134,7 @@ Installed Caveman and Ponytail skills were read and applied by this assistant. T
 | vitest.integration.config.ts | Mandatory disposable database guard and PostgreSQL suite |
 | package.json | typecheck and test:integration scripts |
 | scripts/test-integration.mjs | Guard/reset/migrate/test runner with explicit blocked-history fallback |
-| scripts/stage-a-smoke.mjs | Live startup and HTTP verification with in-memory generated credentials |
+| scripts/stage-a-smoke.mjs | Current production email guard smoke check. The HTTP checks above are historical. |
 | docs/DECISIONS/ADR-0001-stage-a-security.md | Secure defaults, lock ordering and migration block |
 | docs/TESTING_STAGE_A.md | Disposable PostgreSQL provisioning and safe test commands |
 | docs/ISSUES.md | Statuses, verification column and new findings |

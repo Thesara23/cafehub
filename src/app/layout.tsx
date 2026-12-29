@@ -21,11 +21,11 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const roles = approved ? (await prisma.cafeMembership.findMany({ where: { userId: user.id }, select: { role: true } })).map(m => m.role) : [];
   const application = approved ? await accountApprovalService.requestedRole(user.id) : null;
   const canOrder = !application || application.requestedRole === "CUSTOMER";
-  const canManageCafes = roles.some(role => role === "OWNER" || role === "MANAGER") || application?.requestedRole === "CAFE_OWNER";
+  const canManageCafes = roles.some(role => role === "OWNER");
   const platformPermissions = approved ? await prisma.platformPermission.findMany({ where: { userId: user.id, revokedAt: null }, select: { id: true }, take: 1 }) : [];
   const hasPlatformAccess = user?.platformRole === "ADMIN" && platformPermissions.length > 0;
   return <html lang={locale} dir={locale === "fa" ? "rtl" : "ltr"}><body><LanguageProvider initialLocale={locale}>
-    <SiteHeader userName={user?.name ?? null} approved={approved} canOrder={canOrder} canManageCafes={canManageCafes} canUseStaff={roles.some(role => role === "OWNER" || role === "KITCHEN" || role === "MANAGER")} hasPlatformAccess={hasPlatformAccess}/>
+    <SiteHeader userName={user?.name ?? null} approved={approved} canOrder={canOrder} canManageCafes={canManageCafes} canUseStaff={roles.some(role => role === "OWNER" || role === "KITCHEN" || role === "MANAGER")} canViewReceipts={roles.some(role => role === "OWNER" || role === "MANAGER")} hasPlatformAccess={hasPlatformAccess}/>
     {children}
     <footer>{t("footer.tagline", locale)} <span>{t("footer.copyright", locale)}</span></footer>
     <MobileNav signedIn={Boolean(user)} approved={approved} canOrder={canOrder} canManageCafes={canManageCafes}/>

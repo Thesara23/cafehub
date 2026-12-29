@@ -67,7 +67,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const completing = parsed.data.status === "COMPLETED";
     await authorizationGuard(request, completing ? "cafe.order.handoff" : "cafe.order.prepare", order.cafeId);
     if (!parsed.data.expectedStatus) return NextResponse.json({ error: "Choose the current and next order status." }, { status: 400 });
-    return NextResponse.json(await transitionOrder(user.id, id, parsed.data.status, parsed.data.expectedStatus, completing ? ["OWNER"] : ["OWNER", "KITCHEN", "MANAGER"], parsed.data.note));
+    return NextResponse.json(await transitionOrder(user.id, id, parsed.data.status, parsed.data.expectedStatus, completing ? ["OWNER"] : ["OWNER", "KITCHEN"], parsed.data.note));
   } catch (error) {
     if (error instanceof AuthorizationError) return NextResponse.json({ error: error.code === "APPROVAL_PENDING" || error.code === "APPROVAL_REJECTED" ? error.code : "Order not found.", ...(error.code === "APPROVAL_PENDING" || error.code === "APPROVAL_REJECTED" ? { code: error.code } : {}) }, { status: error.status === 401 ? 401 : error.status === 403 ? 403 : 404 });
     if (error instanceof DomainError) {

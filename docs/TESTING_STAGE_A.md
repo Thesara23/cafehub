@@ -47,7 +47,7 @@ npm.cmd test
 npm.cmd run test:integration
 ~~~
 
-`npm.cmd run test:integration` is destructive to `cafehub_test` only. Never invoke it while `DATABASE_URL` and `TEST_DATABASE_URL` point to the same database. The development seed command is `npm.cmd run db:seed`; it is create-only for existing account passwords, café/menu values, and memberships, and updates seeded platform role assignments. The seed logic is covered by the isolated integration suite.
+`npm.cmd run test:integration` is destructive to `cafehub_test` only. Never invoke it while `DATABASE_URL` and `TEST_DATABASE_URL` point to the same database. The development seed command is `npm.cmd run db:seed`; it creates new fixtures in one transaction. Existing users and cafés are left untouched. Seed membership is created only for new fixture users and cafés. The seed logic is covered by the isolated integration suite.
 
 Development identity emails are written to the server console with the token replaced by `[REDACTED:<last-six>]`. The link cannot be used from that redacted log; a configured production sender is required before production startup. No real email provider is configured in this phase.
 

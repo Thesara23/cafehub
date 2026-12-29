@@ -8,6 +8,7 @@ export const messages = {
   "metadata.description": { en: "Discover neighborhood cafés and order ahead for pickup.", fa: "کافه‌های اطراف را پیدا کنید و برای دریافت سفارش دهید." },
   "nav.discover": { en: "Discover", fa: "کافه‌ها" },
   "nav.orders": { en: "My orders", fa: "سفارش‌های من" },
+  "nav.receipts": { en: "Receipts", fa: "رسیدها" },
   "nav.profile": { en: "Profile", fa: "نمایه" },
   "nav.staff": { en: "Staff", fa: "کارکنان" },
   "nav.manage": { en: "Manage", fa: "مدیریت" },
@@ -343,6 +344,9 @@ export const messages = {
   "orders.empty": { en: "No orders yet.", fa: "هنوز سفارشی ندارید." },
   "orders.findCafe": { en: "Find a café →", fa: "پیدا کردن کافه ←" },
   "receipt.view": { en: "View receipt", fa: "مشاهده رسید" },
+  // Persian receipt-list labels are assistant-written; owner review required.
+  "receipt.list.title": { en: "Café receipts", fa: "رسیدهای کافه" },
+  "receipt.list.empty": { en: "No receipts yet.", fa: "هنوز رسیدی ثبت نشده است." },
   "receipt.title": { en: "Pickup receipt", fa: "رسید سفارش بیرون‌بر" },
   "receipt.number": { en: "Receipt number", fa: "شماره رسید" },
   "receipt.issuedAt": { en: "Issued", fa: "تاریخ صدور" },

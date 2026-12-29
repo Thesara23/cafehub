@@ -8,6 +8,8 @@
 - Payment integration: `PAYMENT_PROVIDER` (no production payment adapter is implemented yet).
 - Local testing only: `TEST_DATABASE_URL`, `CAFEHUB_SEED_PASSWORD`, `EMAIL_SENDER_MODE`.
 - Cash-at-counter currently uses the café's existing `pickupEnabled` flag; there is no separate cash toggle.
+- Cash-at-counter orders start `ACCEPTED` and unpaid; only an OWNER marks payment paid before handoff completion.
+- Receipt lists and individual receipt access: OWNER and MANAGER for assigned cafés; customers for their own receipts; KITCHEN and WAITER denied. The café receipt-list route must be implemented before this checklist can pass.
 
 ## Owner actions before production
 
@@ -28,4 +30,4 @@
 4. Build with `npm run build`.
 5. Start with `npm run start`; startup guards must pass before requests are served.
 6. Do not run `npm run db:seed` in production.
-7. Smoke-check login, café discovery, cash-at-counter checkout, staff fulfillment and moderation.
+7. Smoke-check login, café discovery, cash-at-counter checkout, kitchen preparation, owner rejection/settlement/handoff, owner completed-order receipts, and manager receipt list/detail access. Confirm kitchen cannot reject, settle, or view receipts.

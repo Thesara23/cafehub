@@ -4,6 +4,7 @@ import { PlatformPermissionCode, PrismaClient, Role } from "@prisma/client";
 import { GET as ordersGet, POST as ordersPost } from "@/app/api/orders/route";
 import { GET as catalogMenuGet } from "@/app/api/catalog/[slug]/menu/route";
 import { GET as receiptGet } from "@/app/api/receipts/[orderId]/route";
+import { GET as cafeReceiptsGet } from "@/app/api/cafes/[id]/receipts/route";
 import { PATCH as orderPatch } from "@/app/api/orders/[id]/route";
 import { createSessionToken } from "@/lib/auth";
 import { requireTestDatabase } from "@/lib/environment";
@@ -59,6 +60,10 @@ async function patchOrder(token: string, id: string, body: unknown) {
 async function getReceipt(token: string, orderId: string, reason?: string) {
   const query = reason ? `?reason=${encodeURIComponent(reason)}` : "";
   return receiptGet(new Request(`http://cafehub.test/api/receipts/${orderId}${query}`, { headers: { authorization: `Bearer ${token}` } }), { params: Promise.resolve({ orderId }) });
+}
+
+async function getCafeReceipts(token: string, requestedCafeId = cafeId) {
+  return cafeReceiptsGet(new Request(`http://cafehub.test/api/cafes/${requestedCafeId}/receipts`, { headers: { authorization: `Bearer ${token}` } }), { params: Promise.resolve({ id: requestedCafeId }) });
 }
 
 async function completeOrder() {
@@ -441,12 +446,53 @@ describe("Stage B order integrity through HTTP route handlers", () => {
     expect(await db.auditLog.findFirst({ where: { targetId: id, action: "ORDER_REJECTED" } })).toMatchObject({ details: { reasonCode: "OUT_OF_ITEM", itemIds: [itemA], markUnavailable: true } });
   });
 
-  it("allows a café MANAGER to reject orders", async () => {
+  it("denies MANAGER rejection and status changes while OWNER rejection succeeds", async () => {
     const manager = await db.user.create({ data: { name: "Manager", email: `manager-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
     await db.cafeMembership.create({ data: { cafeId, userId: manager.id, role: Role.MANAGER } });
     const response = await createOrder(customerToken);
     const { id } = await response.json() as { id: string };
-    expect((await patchOrder(await createSessionToken(manager.id), id, { action: "reject", reasonCode: "CAFE_CLOSED" })).status).toBe(200);
+    const managerToken = await createSessionToken(manager.id);
+    expect((await patchOrder(managerToken, id, { action: "reject", reasonCode: "CAFE_CLOSED" })).status).toBe(403);
+    expect((await patchOrder(managerToken, id, { action: "transition", status: "PREPARING", expectedStatus: "ACCEPTED" })).status).toBe(403);
+    expect((await db.order.findUniqueOrThrow({ where: { id } })).status).toBe("ACCEPTED");
+    expect((await patchOrder(ownerToken, id, { action: "reject", reasonCode: "CAFE_CLOSED" })).status).toBe(200);
+  });
+
+  it("lists café receipts for OWNER and MANAGER only within their exact café", async () => {
+    const orderId = await completeOrder();
+    const manager = await db.user.create({ data: { name: "Manager", email: `manager-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.cafeMembership.create({ data: { cafeId, userId: manager.id, role: Role.MANAGER } });
+    const managerToken = await createSessionToken(manager.id);
+    const ownerResponse = await getCafeReceipts(ownerToken);
+    const managerResponse = await getCafeReceipts(managerToken);
+    expect(ownerResponse.status).toBe(200);
+    expect(managerResponse.status).toBe(200);
+    expect(await managerResponse.json()).toEqual([expect.objectContaining({ orderId, receiptNumber: expect.any(String), totalMinor: 100, currency: "IRR", issuedAt: expect.any(String) })]);
+    expect((await getCafeReceipts(customerToken)).status).toBe(404);
+
+    const otherCafe = await db.cafe.create({ data: { slug: `other-${randomUUID()}`, name: "Other Cafe", city: "Test", address: "Test", published: true, verified: true, timezone: "UTC", pickupEnabled: true } });
+    expect((await getCafeReceipts(managerToken, otherCafe.id)).status).toBe(404);
+  });
+
+  it("denies KITCHEN access to café and individual receipts", async () => {
+    const orderId = await completeOrder();
+    const kitchen = await db.user.create({ data: { name: "Kitchen", email: `kitchen-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.cafeMembership.create({ data: { cafeId, userId: kitchen.id, role: Role.KITCHEN } });
+    const kitchenToken = await createSessionToken(kitchen.id);
+    expect((await getCafeReceipts(kitchenToken)).status).toBe(403);
+    expect((await getReceipt(kitchenToken, orderId)).status).toBe(403);
+  });
+
+  it("allows KITCHEN to accept orders and move them through preparation and ready", async () => {
+    const response = await createOrder(customerToken);
+    const { id } = await response.json() as { id: string };
+    const kitchen = await db.user.create({ data: { name: "Kitchen", email: `kitchen-${randomUUID()}@test.invalid`, passwordHash: "fixture-only" } });
+    await db.cafeMembership.create({ data: { cafeId, userId: kitchen.id, role: Role.KITCHEN } });
+    const token = await createSessionToken(kitchen.id);
+    await db.order.update({ where: { id }, data: { status: "PENDING" } });
+    expect((await patchOrder(token, id, { action: "transition", status: "ACCEPTED", expectedStatus: "PENDING" })).status).toBe(200);
+    expect((await patchOrder(token, id, { action: "transition", status: "PREPARING", expectedStatus: "ACCEPTED" })).status).toBe(200);
+    expect((await patchOrder(token, id, { action: "transition", status: "READY", expectedStatus: "PREPARING" })).status).toBe(200);
   });
 
   it.each([Role.KITCHEN, Role.WAITER])("denies %s from rejecting an order", async role => {

@@ -7,6 +7,15 @@ export class ReceiptError extends Error {
   constructor(public readonly status: 400 | 403 | 404, message: string) { super(message); }
 }
 
+export function listCafeReceipts(cafeId: string) {
+  return prisma.receipt.findMany({
+    where: { cafeId },
+    orderBy: { issuedAt: "desc" },
+    take: 50,
+    select: { receiptNumber: true, orderId: true, totalMinor: true, currency: true, issuedAt: true },
+  });
+}
+
 export async function readReceipt(request: Request, actor: { id: string; platformRole: PlatformRole }, orderId: string, reason: string) {
   const receipt = await prisma.receipt.findUnique({ where: { orderId } });
   if (!receipt) throw new ReceiptError(404, "Receipt not found.");

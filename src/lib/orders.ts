@@ -305,7 +305,7 @@ export async function transitionOrder(actorId: string, orderId: string, next: Or
     return await prisma.$transaction(async tx => {
       const order = await tx.order.findUnique({ where: { id: orderId } });
       if (!order) throw new DomainError("NOT_FOUND", "Order not found.");
-      await lockMembership(tx, actorId, order.cafeId, next === "COMPLETED" ? ["OWNER"] : roles.filter(role => role === "OWNER" || role === "KITCHEN" || role === "MANAGER"));
+      await lockMembership(tx, actorId, order.cafeId, next === "COMPLETED" ? ["OWNER"] : roles.filter(role => role === "OWNER" || role === "KITCHEN"));
       if (order.status !== expectedStatus) throw new DomainError("CONFLICT", "The order changed. Refresh and try again.");
       if (next === "REJECTED") throw new DomainError("REJECTION_DETAILS_REQUIRED", "Reject the order with a reason code.");
       if (!transitions[order.status].includes(next)) throw new DomainError("INVALID_TRANSITION", `Cannot move an order from ${order.status} to ${next}.`);
@@ -356,7 +356,7 @@ export async function rejectOrder(actorId: string, orderId: string, input: Order
     return await prisma.$transaction(async tx => {
       const order = await tx.order.findUnique({ where: { id: orderId }, include: { lines: { select: { menuItemId: true } } } });
       if (!order) throw new DomainError("NOT_FOUND", "Order not found.");
-      if (!platformOverride) await lockMembership(tx, actorId, order.cafeId, ["OWNER", "MANAGER"]);
+      if (!platformOverride) await lockMembership(tx, actorId, order.cafeId, ["OWNER"]);
       if (order.status !== "ACCEPTED" || !transitions[order.status].includes("REJECTED")) {
         throw new DomainError("INVALID_TRANSITION", "Only accepted orders can be rejected.");
       }

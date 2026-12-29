@@ -15,7 +15,7 @@ Deliver a social café discovery, ordering, and restaurant operations platform w
 
 The first production candidate completes the pickup workflow on web and mobile: public discovery, explicit unknown amenities, directions, accounts, café memberships, owner café/menu/staff management, verification and suspension, persistent single-café carts, server checkout, progress polling, kitchen preparation, owner settlement and handoff. Include recoverable errors, accessible navigation, deployment documentation, migrations, seeds, and recorded release checks.
 
-Orders owns creation and transitions. Prices use integer currency units and immutable snapshots. Checkout retries use database uniqueness and idempotency; concurrent transitions use expected state. Payment is separate from fulfillment and settlement precedes completed pickup. Customers may cancel pending orders only.
+Orders owns creation and transitions. Prices use integer currency units and immutable snapshots. Checkout retries use database uniqueness and idempotency; concurrent transitions use expected state. Cash-at-counter orders start `ACCEPTED` and remain unpaid until an OWNER marks them paid through settlement. An OWNER may reject an accepted order with a reason; rejected orders do not receive receipts. Completing a paid pickup creates one immutable receipt from stored totals and item snapshots. Customers may cancel pending orders only.
 
 The longer product scope includes favorites, reviews, maps, recommendations, dine-in tables and waiter workflows, QR ordering, payments and refunds, delivery, promotions, reservations, events, analytics, social posts/media/follows/comments/saves/sharing, messaging, notifications, privacy and moderation. Deliver these as complete later workflows with their own release gates.
 
@@ -35,9 +35,9 @@ Platform role and café membership are separate. Every signed-in account starts 
 | --- | --- |
 | Guest | Signed out; browse public cafés and menus, directions, registration and sign-in. |
 | USER (platform) | Signed-in customer account; only the account's own orders and identity actions. No café or admin privileges by default. |
-| OWNER (café) | Assigned cafés only: profiles and menus, staff membership, pickup queue and preparation, pay-at-pickup settlement, and handoff completion. |
-| MANAGER (café) | Assigned café only: profile/menu management, pickup queue, accept/reject, preparing, and ready. Cannot manage staff memberships, settle payment, or complete handoff. |
-| KITCHEN (café) | Assigned café only: preparation details, acceptance/rejection, preparing, and ready; no settlement or handoff. |
+| OWNER (café) | Assigned cafés only: profiles and menus, staff membership, pickup queue and preparation, reject accepted orders with a reason, mark pickup payment paid, complete handoff, and view café receipt lists and individual receipts. |
+| MANAGER (café) | Assigned café only: read staff and pickup orders, read pickup status, and view café receipt lists and individual receipts. Cannot reject or settle orders, or change café profile, menu, pickup settings/hours, or staff. |
+| KITCHEN (café) | Assigned café only: read pickup orders; accept pending orders, move accepted orders to preparing, then preparing orders to ready. Cannot reject, settle, or view receipts. |
 | WAITER (café) | Membership reserved for a future dine-in workflow. No pickup queue, café management, settlement, or handoff access in this release. |
 | ADMIN (platform) | Explicit platform verification and later moderation actions. Private support access needs a separate audited permission. |
 
@@ -58,7 +58,7 @@ Demo seed definitions include owner@cafehub.test, admin@cafehub.test and custome
 - Stage A consolidated migration history and recorded local database connectivity. Phase 2A added an append-only identity migration; current migration and test evidence is in `CAFEHUB-STATUS.md` and `docs/TESTING_STAGE_A.md`.
 - Root package lock exists; mobile lockfile is absent. EAS preview/production profiles exist; signed artifacts, staging deployment and physical-device verification are not recorded.
 - PWA manifest/service-worker implementation was not found in application source. Responsive web does not establish PWA readiness.
-- Local main is one commit ahead of cached origin/main. Remote is configured as Thesara23/cafehub; live GitHub synchronization was not verified in this step.
+- Git history is authoritative for local and cached remote revisions. Remote is configured as Thesara23/cafehub; live GitHub synchronization was not verified in this step.
 - Existing docs include README.md, CAFEHUB-MASTER-PROMPT.md, CAFEHUB-STATUS.md and two mobile roadmap/master-prompt documents. Some older status statements are stale.
 - Design direction is espresso/terracotta/cream, editorial headings and cards. AGENTS.md references the Figma Make Mobile app project. No local UML or Figma source export was found among project design documents. The external Figma was not re-inspected in this documentation step.
 - Generated dependencies, caches, .next output, archive bundles and Git internals are not authored application source. Secrets were not reproduced in these documents.

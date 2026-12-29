@@ -1,0 +1,65 @@
+x-cafehub: &cafehub
+  image: cafehub:development
+  build:
+    context: .
+    target: development
+
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: cafehub
+      POSTGRES_PASSWORD: ${CAFEHUB_DB_PASSWORD:?Set CAFEHUB_DB_PASSWORD in .env.docker}
+      POSTGRES_DB: cafehub_dev
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cafehub -d cafehub_dev"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *cafehub
+    command: ["npm", "run", "db:migrate"]
+    environment:
+      DATABASE_URL: postgresql://cafehub:${CAFEHUB_DB_PASSWORD:?Set CAFEHUB_DB_PASSWORD in .env.docker}@db:5432/cafehub_dev
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    <<: *cafehub
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://cafehub:${CAFEHUB_DB_PASSWORD:?Set CAFEHUB_DB_PASSWORD in .env.docker}@db:5432/cafehub_dev
+      CAFEHUB_BASE_URL: http://localhost:3000
+      CAFEHUB_IDENTITY_ENCRYPTION_KEY: ${CAFEHUB_IDENTITY_ENCRYPTION_KEY:?Set CAFEHUB_IDENTITY_ENCRYPTION_KEY in .env.docker}
+      STORAGE_PROVIDER: local
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - uploads:/app/uploads
+      - dev-mail:/app/dev-mail
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  seed:
+    <<: *cafehub
+    profiles: ["tools"]
+    command: ["npm", "run", "db:seed"]
+    # Share the database network namespace so the existing localhost seed guard applies.
+    network_mode: "service:db"
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgresql://cafehub:${CAFEHUB_DB_PASSWORD:?Set CAFEHUB_DB_PASSWORD in .env.docker}@127.0.0.1:5432/cafehub_dev
+      CAFEHUB_SEED_PASSWORD: ${CAFEHUB_SEED_PASSWORD:?Set CAFEHUB_SEED_PASSWORD in .env.docker}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db-data:
+  uploads:
+  dev-mail:

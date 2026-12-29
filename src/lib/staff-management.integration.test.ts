@@ -54,7 +54,10 @@ describe("café staff management routes", () => {
     await db.order.create({ data: { cafeId: cafeB.id, customerId: owner.user.id, idempotencyKey: randomUUID(), subtotalMinor: 900, totalMinor: 900 } });
     const queue = await staffOrders(request("/api/staff/orders", target.token));
     expect(queue.status).toBe(200);
-    expect((await queue.json()).map((order: { cafeId: string }) => order.cafeId)).toEqual([cafeA.id]);
+    const orders = await queue.json();
+    expect(orders).toHaveLength(1);
+    expect(orders[0]).toMatchObject({ cafeId: cafeA.id, canPrepare: true, canReject: false, canSettle: false, canViewReceipt: false, paymentStatus: null, totalMinor: null });
+    expect(orders[0]).not.toHaveProperty("customerId");
   });
 
   it("returns 404 for café B staff routes when the caller belongs only to café A", async () => {

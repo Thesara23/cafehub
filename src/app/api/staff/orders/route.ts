@@ -6,15 +6,31 @@ export async function GET(request: Request) {
   try {
     const { memberships } = await authorizationGuard(request, "cafe.orders.read");
     const orders = await prisma.order.findMany({
-      where: { cafeId: { in: memberships.map(membership => membership.cafeId) }, status: { in: ["PENDING", "ACCEPTED", "PREPARING", "READY", "COMPLETED"] } },
-      include: { cafe: { select: { name: true } }, lines: true },
+      where: { OR: [
+        { cafeId: { in: memberships.map(member => member.cafeId) }, status: { in: ["PENDING", "ACCEPTED", "PREPARING", "READY"] } },
+        { cafeId: { in: memberships.filter(member => member.role === "OWNER" || member.role === "MANAGER").map(member => member.cafeId) }, status: "COMPLETED" },
+      ] },
+      select: {
+        id: true, cafeId: true, status: true, paymentStatus: true, totalMinor: true, currency: true, createdAt: true, note: true,
+        cafe: { select: { name: true } },
+        lines: { select: { menuItemId: true, itemName: true, quantity: true, modifiers: true } },
+      },
       orderBy: { createdAt: "asc" },
       take: 100,
     });
-    const rolesByCafe = new Map(memberships.map(membership => [membership.cafeId, membership.role]));
-    return NextResponse.json(orders.map(order => {
-      const ownerOrManager = ["OWNER", "MANAGER"].includes(rolesByCafe.get(order.cafeId) ?? "");
-      return { ...order, canReject: ownerOrManager, canViewReceipt: ownerOrManager };
+    return NextResponse.json(orders.map(({ paymentStatus, totalMinor, currency, ...order }) => {
+      const roles = memberships.filter(member => member.cafeId === order.cafeId).map(member => member.role);
+      const owner = roles.includes("OWNER");
+      return {
+        ...order,
+        paymentStatus: owner ? paymentStatus : null,
+        totalMinor: owner ? totalMinor : null,
+        currency: owner ? currency : null,
+        canPrepare: owner || roles.includes("KITCHEN"),
+        canSettle: owner,
+        canReject: owner,
+        canViewReceipt: owner || roles.includes("MANAGER"),
+      };
     }));
   } catch (error) {
     if (error instanceof AuthorizationError) return NextResponse.json({ error: error.code === "APPROVAL_PENDING" || error.code === "APPROVAL_REJECTED" ? error.code : "Staff access required.", code: error.code }, { status: error.status });

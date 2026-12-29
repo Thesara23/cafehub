@@ -8,8 +8,11 @@ export type StaffOrder = {
   id: string;
   cafeId: string;
   status: string;
-  paymentStatus: string;
-  totalMinor: number;
+  paymentStatus: string | null;
+  totalMinor: number | null;
+  currency: string | null;
+  canPrepare: boolean;
+  canSettle: boolean;
   createdAt: string | Date;
   note: string;
   canReject: boolean;
@@ -96,10 +99,10 @@ export default function Kitchen({ initialOrders = [], hideCompleted = false }: {
       <div className="cardfoot"><h2>{statusText(order.status)}</h2><span className="small">{new Date(order.createdAt).toLocaleTimeString(locale === "fa" ? "fa-IR" : "en-US")}</span></div>
       {order.lines.map((line, index) => <div className="orderrow" key={index}><b>{line.quantity} ×</b><span style={{ flex: 1 }}>{line.itemName}<div className="small">{line.modifiers.map(modifier => modifier.name).join(", ")}</div></span></div>)}
       {order.note && <p className="notice">{t("kitchen.note")} {order.note}</p>}
-      <p className="small">{order.paymentStatus === "SETTLED" ? t("kitchen.settled") : t("kitchen.payAtPickup")} · {new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en-US").format(order.totalMinor)} IRR</p>
+      {order.paymentStatus && order.totalMinor !== null && <p className="small">{order.paymentStatus === "SETTLED" ? t("kitchen.settled") : t("kitchen.payAtPickup")} · {new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en-US").format(order.totalMinor)} {order.currency}</p>}
       <div className="order-actions">
-        {next[order.status] && <button className="btn" disabled={busy === order.id || (order.status === "READY" && order.paymentStatus !== "SETTLED")} title={order.status === "READY" && order.paymentStatus !== "SETTLED" ? t("kitchen.recordPaymentFirst") : ""} onClick={() => void action(order, { action: "transition", status: next[order.status], expectedStatus: order.status })}>{t(label[order.status])}</button>}
-        {order.paymentStatus === "UNPAID" && order.status === "READY" && <button className="btn secondary" disabled={busy === order.id} onClick={() => void action(order, { action: "settle" })}>{t("kitchen.recordPayment")}</button>}
+        {next[order.status] && (order.status === "READY" ? order.canSettle : order.canPrepare) && <button className="btn" disabled={busy === order.id || (order.status === "READY" && order.paymentStatus !== "SETTLED")} title={order.status === "READY" && order.paymentStatus !== "SETTLED" ? t("kitchen.recordPaymentFirst") : ""} onClick={() => void action(order, { action: "transition", status: next[order.status], expectedStatus: order.status })}>{t(label[order.status])}</button>}
+        {order.canSettle && order.paymentStatus === "UNPAID" && order.status === "READY" && <button className="btn secondary" disabled={busy === order.id} onClick={() => void action(order, { action: "settle" })}>{t("kitchen.recordPayment")}</button>}
         <RejectOrderButton canReject={order.canReject} status={order.status} label={t("orders.rejection.open")} disabled={busy === order.id} onClick={() => setRejecting(rejecting === order.id ? null : order.id)}/>
         {order.status === "COMPLETED" && order.canViewReceipt && <a className="btn secondary" href={`/receipts/${order.id}`}>{t("receipt.view")}</a>}
       </div>

@@ -44,15 +44,15 @@ The mobile app is an Expo source project. No signed phone install package has be
 
 - Identity email delivery is development-only and redacts link tokens in console output. A production `EmailSender` provider must be selected and implemented before a production server will start. Existing bcrypt password hashes are upgraded on successful login.
 
-- The mobile project still needs a committed lockfile, release build profiles, signed builds, and physical-device verification.
+- The mobile project still needs a committed lockfile, signed builds, and physical-device verification.
 - GitHub Actions checks, branch rules, and release artifacts are not configured yet.
 
-- No UML or existing migration history was supplied in the starter workspace. A baseline migration is generated from the Prisma schema in `prisma/migrations/`; it has not been applied to a database in this environment.
+- No UML or existing migration history was supplied in the starter workspace. The baseline and subsequent migrations live in `prisma/migrations/`. See `docs/VERIFICATION_STAGE_A.md` for the recorded database checks.
 - Pilot currency is IRR, stored as integer minor units. Confirm the market's intended currency unit before production; current demo prices are expressed as IRR amounts.
 - Demo cafés use Tehran as sample location data. Confirm launch market and currency formatting before production.
-- Owners and kitchen staff can reject pending orders. Customers can cancel only pending orders. Cancellation after acceptance stays disabled until the owner defines the operational rule.
+- Café owners can reject accepted orders with a reason. Kitchen staff can accept pending orders and move accepted orders to preparing, then to ready; they cannot reject or settle orders. Cash-at-counter orders start accepted and unpaid; an owner marks payment paid before completing pickup. Customers can cancel only pending orders. Owners can open completed-order receipts; owners and managers can list receipts for their assigned cafés under `/receipts`.
 - Modifier option price deltas and availability are editable in the owner menu editor.
-- No object storage is configured because uploaded media are outside the first release.
+- Profile avatars use local storage in development and require S3-compatible storage in production.
 - No external payment provider, delivery fulfillment/pricing, dine-in tables, reviews, social feed, café support tools beyond verification, or notifications are included.
 - Database-backed race and cross-café access checks require a configured PostgreSQL database and are not claimed as passed until run against it.
 

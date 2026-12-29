@@ -17,11 +17,13 @@ Read-only snapshot of route/page guards and the stated six-role policy. A café 
 - `POST /api/auth/login`, `/register` — public credentials/registration (`login:10,17`, `register:15,21`). `POST /api/auth/logout` — revokes the presented current session (`route.ts:3`).
 - `POST /api/auth/password-reset/request`, `/confirm` — public request / single-use reset token (`request:10,22`, `confirm:8,14`). `POST /api/auth/password/change` — signed-in own account (`route.ts:9-18`).
 - `POST /api/auth/two-factor/verify` — pending login challenge (`route.ts:8,15`). `POST /api/auth/verify-email/request` — public generic request (`route.ts:9,14`); `POST /api/auth/verify-email` — single-use token (`route.ts:8,13`).
-- `POST /api/cafes/[id]/manage` — exact-café `cafe.manage` (OWNER, MANAGER); change café profile, menu, pickup settings/hours (`route.ts:9,15,52-98`).
+- `POST /api/cafes/[id]/manage` — exact-café `cafe.manage` (OWNER only); change café profile, menu, pickup settings/hours (`route.ts:9,15,52-98`).
 - `GET /api/catalog`; `GET /api/catalog/[slug]/menu` — public café discovery/menu reads (`route.ts:4-5` in each file).
 - `GET,POST /api/orders` — requested CUSTOMER; read cart, quote, save cart, checkout (`route.ts:15,27,32-35`). `GET /api/orders/mine` — requested CUSTOMER; read own orders (`route.ts:4`).
-- `GET /api/orders/[id]` — approved own customer order or exact-café order-read membership; read order (`route.ts:17,27`). `PATCH` — own pending cancellation or exact-café prepare/settle/handoff action (`route.ts:37,48-59`).
+- `GET /api/orders/[id]` — approved own customer order or exact-café order-read membership; read order (`route.ts:17,27`). `PATCH` — own pending cancellation, exact-café prepare/settle/handoff, or reasoned rejection by OWNER (plus the explicit platform override) (`route.ts:37,48-70`).
 - `GET /api/staff/orders` — exact memberships with `cafe.orders.read`; read their cafés' active pickup queue (`route.ts:7-12`).
+- `GET /api/receipts/[orderId]` — approved customer may read own receipt; exact-café OWNER/MANAGER may read café receipts; KITCHEN/WAITER denied (`route.ts:7-16`; `receipts.ts:15-35`).
+- Café receipt list — OWNER/MANAGER can read assigned café receipts; implemented by `GET /api/cafes/[id]/receipts` (`route.ts:6-11`).
 - `POST /api/owner/cafes` — approved user plus approved CAFE_OWNER application; create private café and OWNER membership (`route.ts:10,13`; `owner-cafe-service.ts:14-17`).
 - `GET /api/owner/cafes/[cafeId]/staff` — exact-café OWNER/MANAGER; list staff (`route.ts:22-23`). `POST` same path — exact-café OWNER; add staff (`route.ts:31,36`).
 - `PATCH,DELETE /api/owner/cafes/[cafeId]/staff/[membershipId]` — exact-café OWNER; change/remove staff (`route.ts:22,35-36`).
@@ -30,7 +32,7 @@ Read-only snapshot of route/page guards and the stated six-role policy. A café 
 ## Page inventory
 
 - `GET /account` — signed-in own account; renders approval state and own security controls (`page.tsx:12-19`). `GET /profile` — approved signed-in own profile (`page.tsx:6-9`).
-- `GET /admin` — approved user with at least one active platform permission; café list only with `cafes.verify` (`page.tsx:12-23`). `GET /owner` — approved OWNER/MANAGER memberships, scoped by café (`page.tsx:16,24-25,41`).
+- `GET /admin` — approved user with at least one active platform permission; café list only with `cafes.verify` (`page.tsx:12-23`). `GET /owner` — approved OWNER only (`owner/page.tsx:17,25-26`); owner completed orders link to individual receipts. `GET /receipts` — assigned café receipts for OWNER/MANAGER (`receipts/page.tsx:15-26`). `GET /receipts/[orderId]` — receipt viewer; API enforces receipt access (`receipts/[orderId]/page.tsx:4-7`).
 - `GET /kitchen` — approved user with `cafe.orders.read` membership in some café (`page.tsx:10-18`). `GET /orders` — approved account; redirects non-CUSTOMER application holders (`page.tsx:7`).
 - `GET /approval-status` — signed-in own approval (`page.tsx:11-14`). `GET /`, `GET /cafes/[slug]` — public discovery and café detail (`page.tsx:13`, `page.tsx:13`).
 - `GET /delete-account` re-exports `/delete-account/confirm`; `GET /delete-account/confirm` — token presence only; renders confirmation form, does not consume token (`page.tsx:1`, `confirm/page.tsx:7-13`).
@@ -48,8 +50,12 @@ Cells cite the central authorization rule or the route/service that enforces the
 | Café staff list | denied (access.ts:52-58) | allowed (access.ts:19) | allowed (staff route.ts:22; access.ts:19) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (access.ts:52-58) |
 | Café staff add/change/remove | denied (access.ts:52-58) | allowed (access.ts:20) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (access.ts:52-58) |
 | Pickup queue / order read | denied (access.ts:52-58) | allowed (access.ts:21; orders/[id]/route.ts:27) | allowed (access.ts:21; orders/[id]/route.ts:27) | allowed (access.ts:21; orders/[id]/route.ts:27) | denied (access.ts:52-58) | own-only (orders/[id]/route.ts:22-27) |
-| Prepare pickup order | denied (access.ts:52-58) | allowed (access.ts:22; orders/[id]/route.ts:57-59) | allowed (access.ts:22; orders/[id]/route.ts:57-59) | allowed (access.ts:22; orders/[id]/route.ts:57-59) | denied (access.ts:52-58) | denied (access.ts:52-58) |
-| Settle payment / complete handoff | denied (access.ts:52-58) | allowed (access.ts:23-24; orders/[id]/route.ts:52-59) | denied (access.ts:23-24) | denied (access.ts:23-24) | denied (access.ts:23-24) | denied (orders/[id]/route.ts:52-59) |
+| Accept/prepare pickup order (`PENDING→ACCEPTED→PREPARING→READY`) | denied (access.ts:52-58) | allowed (access.ts:24; orders/[id]/route.ts:67-70) | denied (access.ts:24; orders/[id]/route.ts:68-70) | allowed (access.ts:24; orders/[id]/route.ts:67-70) | denied (access.ts:52-58) | denied (access.ts:52-58) |
+| Reject accepted order with reason | allowed with `orders.override` (orders/[id]/route.ts:50-54) | allowed (access.ts:27; orders/[id]/route.ts:50-55) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (orders/[id]/route.ts:57-60) |
+| Mark pickup payment paid / settle | denied (access.ts:52-58) | allowed (access.ts:25; orders/[id]/route.ts:63-65) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (orders/[id]/route.ts:63-65) |
+| Complete pickup handoff | denied (access.ts:52-58) | allowed (access.ts:26; orders/[id]/route.ts:67-70) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (access.ts:52-58) | denied (orders/[id]/route.ts:67-70) |
+| Café receipt list | denied (no platform list route) | allowed (GET cafes/[id]/receipts/route.ts:6-11) | implemented: allowed (GET cafes/[id]/receipts/route.ts:6-11) | denied (access.ts:30) | denied (access.ts:30) | denied (access.ts:15-16) |
+| Individual receipt | permission-gated, reason required (receipts.ts:16-28) | allowed (access.ts:28; receipts.ts:30-35) | allowed (access.ts:28; receipts.ts:30-35) | denied (receipts.ts:30-32) | denied (receipts.ts:30-32) | own-only (receipts.ts:15-16) |
 | Cart, checkout, own-order cancel | denied (access.ts:39-45) | denied (access.ts:39-45) | denied (access.ts:39-45) | denied (access.ts:39-45) | denied (access.ts:39-45) | own-only (orders/route.ts:15,27; access.ts:39-45) |
 | Platform actions (exact permission required) | allowed if exact permission (access.ts:63-68) | denied (access.ts:65-66) | denied (access.ts:65-66) | denied (access.ts:65-66) | denied (access.ts:65-66) | denied (access.ts:65-66) |
 | Platform settings management | missing (unavailable; permissions.ts:15) | missing (unavailable; permissions.ts:15) | missing (unavailable; permissions.ts:15) | missing (unavailable; permissions.ts:15) | missing (unavailable; permissions.ts:15) | missing (unavailable; permissions.ts:15) |
@@ -58,7 +64,7 @@ Cells cite the central authorization rule or the route/service that enforces the
 
 ## Owner review — decided
 
-1. **DECIDED — Manager scope:** MANAGER can read staff only, read café orders, and update pickup status; café mutations are denied (`src/lib/access.ts:18-24,52-58`; `src/app/owner/page.tsx:25`). Tests: identity role matrix; manager staff-list test.
+1. **DECIDED — Manager scope (2026-12-28):** MANAGER can read staff, pickup orders, and assigned café receipts. MANAGER cannot reject, settle, change order status, or change café/menu/staff data (`src/lib/access.ts:19,21,24,28`; `src/app/api/cafes/[id]/receipts/route.ts:6-11`). The café receipt-list route is implemented.
 2. **DECIDED — CUSTOMER entitlement:** approved CUSTOMER application required; missing/mismatched applications return 403 (`src/lib/access.ts:39-45`). Tests: `identity.integration.test.ts:100`; `orders-stage-b.integration.test.ts:70`.
 3. **DECIDED — Platform settings unavailable:** no settings route/panel; excluded from grants while enum/mapping remain (`permissions.ts:3-15`; `admin/verify.tsx:160-169`). Tests: `platform-admin.integration.test.ts:77`; `verify.unit.test.tsx:33`.
 4. **DECIDED — Messages unavailable:** exact permission remains required; audited placeholder returns 501 with empty body (`src/app/api/admin/messages/[id]/view/route.ts:9-19`). Test: `platform-admin.integration.test.ts:342`.

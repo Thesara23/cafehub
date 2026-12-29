@@ -1,0 +1,17 @@
+**/node_modules
+**/.next
+**/.git
+**/.env
+**/.env.*
+**/*.tsbuildinfo
+**/*.pem
+**/*.key
+**/*.p12
+**/*.jks
+**/*.keystore
+coverage
+dev-mail
+uploads
+outputs
+work
+mobile

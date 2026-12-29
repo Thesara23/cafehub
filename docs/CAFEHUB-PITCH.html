@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CaféHub — Pilot pitch</title>
+<style>
+:root{color-scheme:light;--cream:#f6eee0;--paper:#fff9ef;--ink:#291a14;--brick:#8b3c2b;--sage:#dfe6d6;--line:#c8b7a3}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:4.5rem}
+body{margin:0;background:var(--cream);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
+nav{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:1.2rem;padding:.7rem clamp(1rem,5vw,4rem);background:var(--paper);border-bottom:1px solid var(--line);overflow:auto;white-space:nowrap}nav strong{font:700 1.4rem Georgia,serif}nav a{font-size:.9rem;color:inherit;text-underline-offset:.2em}
+main{width:min(100%,84rem);margin:auto;padding:clamp(.65rem,2vw,2rem)}
+.slide{min-height:min(45rem,85svh);padding:clamp(1.35rem,6vw,6rem);margin:0 0 1.3rem;display:grid;align-content:center;gap:1.5rem;border:1px solid var(--line);border-radius:1.5rem;background:var(--paper);overflow:hidden}
+.hero{background:var(--ink);color:var(--cream);grid-template-columns:1.3fr 1fr;align-items:center}
+.sage{background:var(--sage)}.brick{background:var(--brick);color:var(--paper)}
+.kicker{margin:0;font-size:.78rem;font-weight:750;letter-spacing:.15em;text-transform:uppercase}
+h1,h2,h3,p{margin:0}h1,h2,h3{font-family:Georgia,serif;line-height:1.04}
+h1{font-size:clamp(3.2rem,8vw,7.6rem);letter-spacing:-.07em}h2{font-size:clamp(2.4rem,5.6vw,5.2rem);letter-spacing:-.055em;max-width:16ch}
+h3{font-size:clamp(1.3rem,2.4vw,2rem)}.lede{font-size:clamp(1.1rem,2.2vw,1.55rem);max-width:43ch;margin-top:1.15rem}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem}
+.card,.mock{padding:1.2rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:1rem}.card p{margin-top:.65rem}
+.mock{width:min(100%,24rem);margin-inline:auto;display:grid;gap:1rem;padding:1.4rem;transform:rotate(3deg);box-shadow:0 1rem 2rem #1009}
+.mock strong{font:700 1.5rem Georgia,serif}.mock div{border-top:1px solid var(--line);padding-top:.7rem}
+.pills{display:flex;flex-wrap:wrap;gap:.45rem}.pills span{padding:.2rem .55rem;border-radius:4rem;background:var(--sage);font-size:.85rem}
+.steps{display:grid;gap:.9rem;padding-inline-start:1.4rem}.steps li{padding-left:.35rem}
+a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
+@media(max-width:680px){.hero{grid-template-columns:1fr}.mock{transform:none;margin-inline:0}.slide{min-height:auto}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media print{@page{size:A4 landscape;margin:10mm}nav{display:none}main{width:100%;padding:0}.slide{margin:0;min-height:180mm;padding:12mm;gap:8mm;break-after:page;print-color-adjust:exact;-webkit-print-color-adjust:exact}.slide:last-child{break-after:auto}.mock{transform:none}h1{font-size:58pt}h2{font-size:34pt}}
+</style>
+</head>
+<body>
+<nav aria-label="Deck sections"><strong>CaféHub</strong><a href="#problem">Problem</a><a href="#product">Product</a><a href="#pilot">Pilot</a><a href="#rollout">Rollout</a><a href="#ask">Pilot partners</a></nav>
+<main>
+<section class="slide hero" aria-labelledby="cover">
+<div><p class="kicker">Café discovery + pickup</p><h1 id="cover">Find your<br>kind of café.</h1><p class="lede">Discover a place that fits your day, order ahead, and know when your pickup is ready.</p></div>
+<aside class="mock" aria-label="Illustrative discovery card"><strong>CaféHub</strong><div><h3>Roshan House</h3><p>Tehran · Demo café</p></div><div class="pills"><span>Quiet</span><span>Wi-Fi</span><span>Outdoor seating</span></div><div>Explore the menu · Pickup</div></aside>
+</section>
+<section class="slide" id="problem" aria-labelledby="problem-title">
+<p class="kicker">The problem</p><h2 id="problem-title">The details that decide where you go are hard to find.</h2>
+<div class="grid"><article class="card"><h3>Customers</h3><p>Is there Wi-Fi? Can I sit outside? Is the space accessible? The answers are often scattered or missing.</p></article><article class="card"><h3>Café teams</h3><p>Menus, availability, and pickup updates are hard to keep in sync across separate channels.</p></article></div>
+</section>
+<section class="slide sage" id="product" aria-labelledby="product-title">
+<p class="kicker">The experience</p><h2 id="product-title">From discovery to the counter.</h2>
+<div class="grid"><article class="card"><h3>Find a fit</h3><p>Filter by city, quiet, Wi-Fi, outdoor seating, and accessibility. Unknown attributes stay visible.</p></article><article class="card"><h3>Order ahead</h3><p>Browse a café's menu, choose options, and place a pickup order with pay at the counter.</p></article><article class="card"><h3>Pick up</h3><p>Follow order progress. Open the receipt after the café completes the handoff.</p></article></div>
+</section>
+<section class="slide" aria-labelledby="staff">
+<p class="kicker">For café teams</p><h2 id="staff">A shared queue with clear responsibilities.</h2>
+<div class="grid"><article class="card"><h3>Kitchen</h3><p>Accept pending orders, prepare items, and mark orders ready.</p></article><article class="card"><h3>Owner</h3><p>Manage the café and menu, record payment, and complete the pickup.</p></article><article class="card"><h3>Manager</h3><p>Review the café's orders and receipts with access limited to assigned cafés.</p></article></div>
+</section>
+<section class="slide brick" id="pilot" aria-labelledby="pilot-title">
+<p class="kicker">Pilot status</p><h2 id="pilot-title">A working pickup flow, ready to demo locally.</h2>
+<div class="grid"><article class="card"><h3>Web</h3><p>Responsive pilot with discovery, digital menus, ordering, staff fulfillment and receipts. Two sample cafés support demos.</p></article><article class="card"><h3>Mobile</h3><p>Expo app in development. Signed Android and iOS releases and device validation are pending.</p></article></div>
+</section>
+<section class="slide sage" id="rollout" aria-labelledby="rollout-title">
+<p class="kicker">Rollout</p><h2 id="rollout-title">Validate pickup with real café teams.</h2>
+<ol class="steps"><li>Onboard a small group of cafés. Confirm hours, menu availability and amenity details.</li><li>Track how often checkout leads to a completed pickup. Measure prep times and repeat orders.</li><li>Use pilot feedback to prioritize reviews, favorites, and dine-in workflows. Add online payments after provider selection.</li></ol>
+</section>
+<section class="slide hero" id="ask" aria-labelledby="ask-title">
+<div><p class="kicker">Pilot partners</p><h2 id="ask-title">Bring your café into the pilot.</h2><p class="lede">Walk through a menu setup, test a pickup during service, and tell us what would make CaféHub useful on a busy day.</p></div>
+<aside class="mock"><strong>First session</strong><div>Set up one café menu</div><div>Place and fulfill a test order</div><div>Review what worked at the counter</div></aside>
+</section>
+</main>
+</body>
+</html>
