@@ -4,6 +4,7 @@ import { securityHeaders } from "./src/lib/security-headers";
 const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  output: "standalone",
   outputFileTracingRoot: projectRoot,
   turbopack: { root: projectRoot },
   experimental: { authInterrupts: true },

@@ -18,6 +18,7 @@ export default function SiteHeader({ userName, approved, canOrder, canManageCafe
     <Link className="brand" href="/">café<span>hub</span></Link>
     <nav>
       <Link href="/">{t("nav.discover")}</Link>
+      <Link href="/preview">{t("nav.preview")}</Link>
       {userName ? <>
         {approved ? <>
           {canOrder && <Link href="/orders">{t("nav.orders")}</Link>}

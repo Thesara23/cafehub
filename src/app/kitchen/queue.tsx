@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, type FormEvent } from "react";
-import { useLanguage } from "../language-provider";
+import { useCallback, useState, type FormEvent } from "react";
+import { useLanguage, useVisiblePolling } from "../language-provider";
 import type { MessageKey } from "@/lib/i18n";
 
 export type StaffOrder = {
@@ -69,16 +69,18 @@ export default function Kitchen({ initialOrders = [], hideCompleted = false }: {
   const [error, setError] = useState("");
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  async function load() {
+  const load = useVisiblePolling(useCallback(async signal => {
     try {
-      const response = await fetch("/api/staff/orders", { cache: "no-store" });
-      const body = await response.json();
+      const response = await fetch("/api/staff/orders", { cache: "no-store", signal });
       if (!response.ok) throw new Error(t("kitchen.accessUnavailable"));
-      setOrders(body as Order[]);
+      const body = await response.json() as Order[];
+      if (signal.aborted) return;
+      setOrders(body);
       setError("");
-    } catch { setError(t("kitchen.accessUnavailable")); }
-  }
-  useEffect(() => { void load(); const interval = setInterval(() => void load(), 5000); return () => clearInterval(interval); }, []);
+    } catch {
+      if (!signal.aborted) setError(t("kitchen.accessUnavailable"));
+    }
+  }, [t]));
   async function action(order: Order, request: Record<string, unknown>) {
     setBusy(order.id); setError("");
     try {
@@ -90,6 +92,7 @@ export default function Kitchen({ initialOrders = [], hideCompleted = false }: {
     } catch (failure) { setError(failure instanceof Error ? failure.message : t("kitchen.accessUnavailable")); }
     finally { setBusy(null); }
   }
+  const formatMoney = new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en-US");
   const statusText = (status: string) => t(`order.status.${status}` as MessageKey);
   const visibleOrders = hideCompleted ? orders.filter(order => order.status !== "COMPLETED") : orders;
   return <>
@@ -99,7 +102,7 @@ export default function Kitchen({ initialOrders = [], hideCompleted = false }: {
       <div className="cardfoot"><h2>{statusText(order.status)}</h2><span className="small">{new Date(order.createdAt).toLocaleTimeString(locale === "fa" ? "fa-IR" : "en-US")}</span></div>
       {order.lines.map((line, index) => <div className="orderrow" key={index}><b>{line.quantity} ×</b><span style={{ flex: 1 }}>{line.itemName}<div className="small">{line.modifiers.map(modifier => modifier.name).join(", ")}</div></span></div>)}
       {order.note && <p className="notice">{t("kitchen.note")} {order.note}</p>}
-      {order.paymentStatus && order.totalMinor !== null && <p className="small">{order.paymentStatus === "SETTLED" ? t("kitchen.settled") : t("kitchen.payAtPickup")} · {new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en-US").format(order.totalMinor)} {order.currency}</p>}
+      {order.paymentStatus && order.totalMinor !== null && <p className="small">{order.paymentStatus === "SETTLED" ? t("kitchen.settled") : t("kitchen.payAtPickup")} · {formatMoney.format(order.totalMinor)} {order.currency}</p>}
       <div className="order-actions">
         {next[order.status] && (order.status === "READY" ? order.canSettle : order.canPrepare) && <button className="btn" disabled={busy === order.id || (order.status === "READY" && order.paymentStatus !== "SETTLED")} title={order.status === "READY" && order.paymentStatus !== "SETTLED" ? t("kitchen.recordPaymentFirst") : ""} onClick={() => void action(order, { action: "transition", status: next[order.status], expectedStatus: order.status })}>{t(label[order.status])}</button>}
         {order.canSettle && order.paymentStatus === "UNPAID" && order.status === "READY" && <button className="btn secondary" disabled={busy === order.id} onClick={() => void action(order, { action: "settle" })}>{t("kitchen.recordPayment")}</button>}

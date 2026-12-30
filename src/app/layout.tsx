@@ -18,12 +18,17 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   const locale = await getServerLocale();
   const user = await currentUser();
   const approved = user?.approvalStatus === "APPROVED";
-  const roles = approved ? (await prisma.cafeMembership.findMany({ where: { userId: user.id }, select: { role: true } })).map(m => m.role) : [];
-  const application = approved ? await accountApprovalService.requestedRole(user.id) : null;
+  const [memberships, application, platformPermission] = approved ? await Promise.all([
+    prisma.cafeMembership.findMany({ where: { userId: user.id }, select: { role: true }, distinct: ["role"] }),
+    accountApprovalService.requestedRole(user.id),
+    user.platformRole === "ADMIN"
+      ? prisma.platformPermission.findFirst({ where: { userId: user.id, revokedAt: null }, select: { id: true } })
+      : null,
+  ]) : [[], null, null];
+  const roles = memberships.map(membership => membership.role);
   const canOrder = !application || application.requestedRole === "CUSTOMER";
   const canManageCafes = roles.some(role => role === "OWNER");
-  const platformPermissions = approved ? await prisma.platformPermission.findMany({ where: { userId: user.id, revokedAt: null }, select: { id: true }, take: 1 }) : [];
-  const hasPlatformAccess = user?.platformRole === "ADMIN" && platformPermissions.length > 0;
+  const hasPlatformAccess = Boolean(platformPermission);
   return <html lang={locale} dir={locale === "fa" ? "rtl" : "ltr"}><body><LanguageProvider initialLocale={locale}>
     <SiteHeader userName={user?.name ?? null} approved={approved} canOrder={canOrder} canManageCafes={canManageCafes} canUseStaff={roles.some(role => role === "OWNER" || role === "KITCHEN" || role === "MANAGER")} canViewReceipts={roles.some(role => role === "OWNER" || role === "MANAGER")} hasPlatformAccess={hasPlatformAccess}/>
     {children}

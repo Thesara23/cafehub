@@ -6,6 +6,7 @@ export const messages = {
   "language.switchToPersian": { en: "Switch language to Persian", fa: "تغییر زبان به فارسی" },
   "metadata.title": { en: "CaféHub — find your kind of café", fa: "کافه‌هاب — کافه دلخواهتان را پیدا کنید" },
   "metadata.description": { en: "Discover neighborhood cafés and order ahead for pickup.", fa: "کافه‌های اطراف را پیدا کنید و برای دریافت سفارش دهید." },
+  "nav.preview": { en: "What’s new", fa: "تازه‌ها" },
   "nav.discover": { en: "Discover", fa: "کافه‌ها" },
   "nav.orders": { en: "My orders", fa: "سفارش‌های من" },
   "nav.receipts": { en: "Receipts", fa: "رسیدها" },

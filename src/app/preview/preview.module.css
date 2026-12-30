@@ -1,0 +1,49 @@
+.preview { padding-bottom: 90px; }
+.hero {
+  padding: clamp(24px, 5vw, 52px);
+  border-radius: 20px;
+  background: linear-gradient(120deg, #f8eadd, #e8eee1);
+}
+.hero p { max-width: 62ch; }
+.hero p:last-child { margin-bottom: 0; }
+.sections { gap: 8px; margin-block: 18px; }
+.sections a, .mapScene button { display: inline-flex; align-items: center; gap: 6px; }
+.section { scroll-margin-block-start: 16px; }
+.columns, .metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 12px;
+}
+.full { grid-column: 1 / -1; }
+.map {
+  position: relative;
+  min-height: 205px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #e8eee1;
+}
+.mapScene {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(90deg, transparent 75%, #fff8 75% 83%, transparent 83%),
+    linear-gradient(9deg, transparent 70%, #fff9 70% 79%, transparent 79%);
+}
+.mapScene button { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; padding-inline: 5px; }
+.zoom { position: absolute; inset-block-end: 8px; inset-inline-end: 8px; display: flex; gap: 4px; }
+.fields, .byline { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.fields label { flex: 1 1 88px; min-width: 0; }
+.subhead { margin-block-start: 16px; }
+.metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); }
+.metrics div { display: grid; padding: 14px; border-radius: 10px; background: var(--cream); }
+.metrics strong { font-size: 1.55rem; }
+.byline { margin-block-end: 10px; }
+.list { display: grid; gap: 8px; list-style: none; margin-block: 12px; padding: 0; overflow-wrap: anywhere; }
+.list li { padding: 8px; background: var(--cream); border-radius: 8px; }
+.list li p { margin: 0; }
+.list .tag { margin-inline-start: 6px; }
+.media { width: 100%; max-height: 320px; object-fit: contain; border-radius: 10px; background: var(--cream); }
+.checks { display: grid; gap: 8px; margin-block: 14px; }
+.progress { width: 100%; accent-color: var(--orange); }
+.preview article { min-width: 0; overflow-wrap: anywhere; }
+.preview article textarea { resize: vertical; }

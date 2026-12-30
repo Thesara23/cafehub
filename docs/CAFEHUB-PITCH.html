@@ -1,65 +1,189 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CaféHub — Pilot pitch</title>
-<style>
-:root{color-scheme:light;--cream:#f6eee0;--paper:#fff9ef;--ink:#291a14;--brick:#8b3c2b;--sage:#dfe6d6;--line:#c8b7a3}
-*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:4.5rem}
-body{margin:0;background:var(--cream);color:var(--ink);font:1rem/1.5 system-ui,sans-serif}
-nav{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:1.2rem;padding:.7rem clamp(1rem,5vw,4rem);background:var(--paper);border-bottom:1px solid var(--line);overflow:auto;white-space:nowrap}nav strong{font:700 1.4rem Georgia,serif}nav a{font-size:.9rem;color:inherit;text-underline-offset:.2em}
-main{width:min(100%,84rem);margin:auto;padding:clamp(.65rem,2vw,2rem)}
-.slide{min-height:min(45rem,85svh);padding:clamp(1.35rem,6vw,6rem);margin:0 0 1.3rem;display:grid;align-content:center;gap:1.5rem;border:1px solid var(--line);border-radius:1.5rem;background:var(--paper);overflow:hidden}
-.hero{background:var(--ink);color:var(--cream);grid-template-columns:1.3fr 1fr;align-items:center}
-.sage{background:var(--sage)}.brick{background:var(--brick);color:var(--paper)}
-.kicker{margin:0;font-size:.78rem;font-weight:750;letter-spacing:.15em;text-transform:uppercase}
-h1,h2,h3,p{margin:0}h1,h2,h3{font-family:Georgia,serif;line-height:1.04}
-h1{font-size:clamp(3.2rem,8vw,7.6rem);letter-spacing:-.07em}h2{font-size:clamp(2.4rem,5.6vw,5.2rem);letter-spacing:-.055em;max-width:16ch}
-h3{font-size:clamp(1.3rem,2.4vw,2rem)}.lede{font-size:clamp(1.1rem,2.2vw,1.55rem);max-width:43ch;margin-top:1.15rem}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:1rem}
-.card,.mock{padding:1.2rem;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:1rem}.card p{margin-top:.65rem}
-.mock{width:min(100%,24rem);margin-inline:auto;display:grid;gap:1rem;padding:1.4rem;transform:rotate(3deg);box-shadow:0 1rem 2rem #1009}
-.mock strong{font:700 1.5rem Georgia,serif}.mock div{border-top:1px solid var(--line);padding-top:.7rem}
-.pills{display:flex;flex-wrap:wrap;gap:.45rem}.pills span{padding:.2rem .55rem;border-radius:4rem;background:var(--sage);font-size:.85rem}
-.steps{display:grid;gap:.9rem;padding-inline-start:1.4rem}.steps li{padding-left:.35rem}
-a:focus-visible{outline:2px solid currentColor;outline-offset:3px}
-@media(max-width:680px){.hero{grid-template-columns:1fr}.mock{transform:none;margin-inline:0}.slide{min-height:auto}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-@media print{@page{size:A4 landscape;margin:10mm}nav{display:none}main{width:100%;padding:0}.slide{margin:0;min-height:180mm;padding:12mm;gap:8mm;break-after:page;print-color-adjust:exact;-webkit-print-color-adjust:exact}.slide:last-child{break-after:auto}.mock{transform:none}h1{font-size:58pt}h2{font-size:34pt}}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CaféHub | Product vision and pilot</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --espresso: #281b16;
+      --cream: #f5eddf;
+      --paper: #fffbf4;
+      --terracotta: #913f2d;
+      --sage: #dce5d2;
+      --sand: #efdbc5;
+      --line: #cbb9a5;
+    }
+    * { box-sizing: border-box }
+    html { scroll-padding-top: 5rem }
+    body { margin: 0; background: var(--cream); color: var(--espresso); font: 1rem/1.5 system-ui, sans-serif }
+    nav {
+      position: sticky; top: 0; z-index: 1; display: flex; align-items: center;
+      gap: 1.2rem; padding: .8rem clamp(1rem, 5vw, 4rem); overflow-x: auto;
+      white-space: nowrap; border-bottom: 1px solid var(--line); background: var(--paper);
+    }
+    nav a { color: inherit; text-underline-offset: .2em }
+    nav .brand { margin-right: auto; font: bold 1.4rem Georgia, serif; text-decoration: none }
+    :focus-visible { outline: 2px solid currentColor; outline-offset: 3px }
+    main { width: min(100%, 83rem); margin: auto; padding: clamp(.7rem, 2vw, 2rem) }
+    .slide {
+      display: grid; align-content: center; gap: 1.15rem; min-height: min(46rem, 84svh);
+      margin-bottom: 1.15rem; padding: clamp(1.4rem, 5.6vw, 5.4rem);
+      border: 1px solid var(--line); border-radius: 1.6rem; background: var(--paper);
+    }
+    .cover { grid-template-columns: 1.35fr 1fr; align-items: center; gap: clamp(1.5rem, 5vw, 5rem) }
+    .dark { background: var(--espresso); color: var(--cream); border-color: var(--espresso) }
+    .sage { background: var(--sage) }
+    .sand { background: var(--sand) }
+    .eyebrow { font-size: .79rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; color: var(--terracotta) }
+    .dark .eyebrow { color: #f5b38f }
+    h1, h2, h3, p { margin: 0 }
+    h1, h2, h3, .feature-title { font-family: Georgia, serif; line-height: 1.04 }
+    h1 { margin-block: .7rem 0; font-size: clamp(3rem, 7vw, 7rem); letter-spacing: -.07em }
+    h2 { font-size: clamp(2.35rem, 5vw, 5.1rem); letter-spacing: -.05em; max-width: 20ch }
+    h3 { font-size: clamp(1.25rem, 2.2vw, 1.8rem) }
+    .lede { max-width: 66ch; font-size: clamp(1.02rem, 1.8vw, 1.4rem) }
+    .cover .lede { margin-top: 1.1rem; max-width: 42ch }
+    .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: .9rem; margin-top: .55rem }
+    article, .feature { padding: clamp(1rem, 2.2vw, 1.55rem); border: 1px solid var(--line); border-radius: 1rem; background: var(--paper); color: var(--espresso) }
+    article p { margin-top: .55rem }
+    .feature { display: grid; gap: 1rem; border-top: 8px solid #d88a67 }
+    .feature-title { font-weight: 700; font-size: clamp(1.6rem, 3.2vw, 2.65rem) }
+    .tags { display: flex; flex-wrap: wrap; gap: .45rem }
+    .tags span { background: var(--sage); padding: .28rem .7rem; border-radius: 1.8rem; font-size: .85rem }
+    .tags span:last-child { background: var(--sand) }
+    .feature-footer { border-top: 1px solid var(--line); padding-top: .7rem }
+    @media (max-width: 760px) {
+      .cover, .cards { grid-template-columns: 1fr }
+      .slide { min-height: auto }
+    }
+    @media print {
+      @page { size: A4 landscape; margin: 10mm }
+      nav { display: none }
+      main { width: 100%; padding: 0 }
+      .slide { margin: 0; min-height: 178mm; padding: 12mm; break-after: page; print-color-adjust: exact; -webkit-print-color-adjust: exact }
+      .slide:last-child { break-after: auto }
+      .cover { grid-template-columns: 1.35fr 1fr }
+      .cards { grid-template-columns: repeat(3, 1fr) }
+      h1 { font-size: 58pt }
+      h2 { font-size: 34pt }
+    }
+  </style>
 </head>
 <body>
-<nav aria-label="Deck sections"><strong>CaféHub</strong><a href="#problem">Problem</a><a href="#product">Product</a><a href="#pilot">Pilot</a><a href="#rollout">Rollout</a><a href="#ask">Pilot partners</a></nav>
-<main>
-<section class="slide hero" aria-labelledby="cover">
-<div><p class="kicker">Café discovery + pickup</p><h1 id="cover">Find your<br>kind of café.</h1><p class="lede">Discover a place that fits your day, order ahead, and know when your pickup is ready.</p></div>
-<aside class="mock" aria-label="Illustrative discovery card"><strong>CaféHub</strong><div><h3>Roshan House</h3><p>Tehran · Demo café</p></div><div class="pills"><span>Quiet</span><span>Wi-Fi</span><span>Outdoor seating</span></div><div>Explore the menu · Pickup</div></aside>
-</section>
-<section class="slide" id="problem" aria-labelledby="problem-title">
-<p class="kicker">The problem</p><h2 id="problem-title">The details that decide where you go are hard to find.</h2>
-<div class="grid"><article class="card"><h3>Customers</h3><p>Is there Wi-Fi? Can I sit outside? Is the space accessible? The answers are often scattered or missing.</p></article><article class="card"><h3>Café teams</h3><p>Menus, availability, and pickup updates are hard to keep in sync across separate channels.</p></article></div>
-</section>
-<section class="slide sage" id="product" aria-labelledby="product-title">
-<p class="kicker">The experience</p><h2 id="product-title">From discovery to the counter.</h2>
-<div class="grid"><article class="card"><h3>Find a fit</h3><p>Filter by city, quiet, Wi-Fi, outdoor seating, and accessibility. Unknown attributes stay visible.</p></article><article class="card"><h3>Order ahead</h3><p>Browse a café's menu, choose options, and place a pickup order with pay at the counter.</p></article><article class="card"><h3>Pick up</h3><p>Follow order progress. Open the receipt after the café completes the handoff.</p></article></div>
-</section>
-<section class="slide" aria-labelledby="staff">
-<p class="kicker">For café teams</p><h2 id="staff">A shared queue with clear responsibilities.</h2>
-<div class="grid"><article class="card"><h3>Kitchen</h3><p>Accept pending orders, prepare items, and mark orders ready.</p></article><article class="card"><h3>Owner</h3><p>Manage the café and menu, record payment, and complete the pickup.</p></article><article class="card"><h3>Manager</h3><p>Review the café's orders and receipts with access limited to assigned cafés.</p></article></div>
-</section>
-<section class="slide brick" id="pilot" aria-labelledby="pilot-title">
-<p class="kicker">Pilot status</p><h2 id="pilot-title">A working pickup flow, ready to demo locally.</h2>
-<div class="grid"><article class="card"><h3>Web</h3><p>Responsive pilot with discovery, digital menus, ordering, staff fulfillment and receipts. Two sample cafés support demos.</p></article><article class="card"><h3>Mobile</h3><p>Expo app in development. Signed Android and iOS releases and device validation are pending.</p></article></div>
-</section>
-<section class="slide sage" id="rollout" aria-labelledby="rollout-title">
-<p class="kicker">Rollout</p><h2 id="rollout-title">Validate pickup with real café teams.</h2>
-<ol class="steps"><li>Onboard a small group of cafés. Confirm hours, menu availability and amenity details.</li><li>Track how often checkout leads to a completed pickup. Measure prep times and repeat orders.</li><li>Use pilot feedback to prioritize reviews, favorites, and dine-in workflows. Add online payments after provider selection.</li></ol>
-</section>
-<section class="slide hero" id="ask" aria-labelledby="ask-title">
-<div><p class="kicker">Pilot partners</p><h2 id="ask-title">Bring your café into the pilot.</h2><p class="lede">Walk through a menu setup, test a pickup during service, and tell us what would make CaféHub useful on a busy day.</p></div>
-<aside class="mock"><strong>First session</strong><div>Set up one café menu</div><div>Place and fulfill a test order</div><div>Review what worked at the counter</div></aside>
-</section>
-</main>
+  <nav aria-label="Pitch deck sections">
+    <a class="brand" href="#cover">CaféHub</a>
+    <a href="#slide-3">Discovery</a>
+    <a href="#slide-4">Pickup</a>
+    <a href="#slide-7">Pilot</a>
+    <a href="#slide-8">Roadmap</a>
+    <a href="#slide-10">Join the pilot</a>
+  </nav>
+  <main>
+    <section class="slide cover dark" id="cover" aria-labelledby="cover-title">
+      <div>
+        <div class="eyebrow">Café discovery · Digital menus · Pickup</div>
+        <h1 id="cover-title">Find your kind of café.</h1>
+        <p class="lede">Choose a café by how it feels and what it offers. Order ahead, follow your pickup, and give staff one place to manage it.</p>
+      </div>
+      <aside class="feature" aria-label="Illustrative listing from the CaféHub demo">
+        <div class="eyebrow">Illustrative café listing</div>
+        <p class="feature-title">Roshan House</p>
+        <div class="tags"><span>Quiet</span><span>Wi-Fi</span><span>Outdoor seating</span><span>Accessibility unknown</span></div>
+        <div class="feature-footer">Explore the menu · Get directions</div>
+      </aside>
+    </section>
+    <section class="slide " id="slide-2" aria-labelledby="title-2">
+      <div class="eyebrow">The problem</div>
+      <h2 id="title-2">Choosing a café takes more than finding a pin.</h2>
+      <p class="lede">Three things people need before they leave home.</p>
+      <div class="cards">
+        <article><h3>Fit</h3><p>Can I work quietly, get online, sit outdoors, or access the space comfortably?</p></article>
+        <article><h3>Confidence</h3><p>Is the menu current? Is the item I want actually available?</p></article>
+        <article><h3>Timing</h3><p>Can I order ahead and know when to head to the counter?</p></article>
+      </div>
+    </section>
+    <section class="slide sage" id="slide-3" aria-labelledby="title-3">
+      <div class="eyebrow">Discovery</div>
+      <h2 id="title-3">Find a café that fits the moment.</h2>
+      <p class="lede">Atmosphere and amenities are the starting point for discovery.</p>
+      <div class="cards">
+        <article><h3>Filter for what matters</h3><p>Search by location and filter by quiet, Wi-Fi, outdoor seating, and accessibility.</p></article>
+        <article><h3>See what is known</h3><p>Each attribute can be yes, no, or unknown. Unknown stays visible so guests can judge for themselves.</p></article>
+        <article><h3>Make a plan</h3><p>Open a published café page, check the digital menu, and get directions. Browsing is open to guests.</p></article>
+      </div>
+    </section>
+    <section class="slide " id="slide-4" aria-labelledby="title-4">
+      <div class="eyebrow">Pickup pilot</div>
+      <h2 id="title-4">From the menu to the counter.</h2>
+      <p class="lede">One café per cart. Pay at pickup.</p>
+      <div class="cards">
+        <article><h3>1. Browse</h3><p>Open the menu, choose items and modifiers, and review the cart.</p></article>
+        <article><h3>2. Place the order</h3><p>Sign in and submit. If price or availability changes, review the updated cart before confirming.</p></article>
+        <article><h3>3. Track and collect</h3><p>Follow order progress. Café staff record payment and finish the handoff.</p></article>
+      </div>
+    </section>
+    <section class="slide sand" id="slide-5" aria-labelledby="title-5">
+      <div class="eyebrow">Café operations</div>
+      <h2 id="title-5">Give each team member a clear job.</h2>
+      <p class="lede">One account can have different roles at different cafés.</p>
+      <div class="cards">
+        <article><h3>Owners</h3><p>Manage the café profile, categories, items, modifiers, prices, availability, and assigned staff. Handle settlement and handoff.</p></article>
+        <article><h3>Kitchen and managers</h3><p>Kitchen uses a tablet-friendly preparation queue. Managers can review orders and receipts for assigned cafés.</p></article>
+        <article><h3>Platform admins and waiters</h3><p>Admins verify cafés and audit sensitive actions. Waiter tools arrive with the full dine-in workflow.</p></article>
+      </div>
+    </section>
+    <section class="slide dark" id="slide-6" aria-labelledby="title-6">
+      <div class="eyebrow">Order integrity</div>
+      <h2 id="title-6">Protect the order from checkout to handoff.</h2>
+      <p class="lede">Server checks keep customer orders, café operations, and payment records consistent.</p>
+      <div class="cards">
+        <article><h3>Accurate totals</h3><p>The server validates availability, quantities, and modifiers, then prices in integer minor units. Each order keeps its original item details and prices.</p></article>
+        <article><h3>Safe retries</h3><p>An idempotency key and database uniqueness prevent duplicate orders. Atomic state changes record who acted and when.</p></article>
+        <article><h3>Payment is separate</h3><p>Staff record pay-at-pickup settlement before handoff. Customers can cancel while an order is pending. Rejection is explicit.</p></article>
+      </div>
+    </section>
+    <section class="slide " id="slide-7" aria-labelledby="title-7">
+      <div class="eyebrow">Pilot proof</div>
+      <h2 id="title-7">Show the whole journey with two demo cafés.</h2>
+      <p class="lede">Start with responsive web. The Expo app is in development and uses the same backend.</p>
+      <div class="cards">
+        <article><h3>Live walkthrough</h3><p>Guest discovery, signed-in checkout, kitchen preparation, settlement, handoff, and receipt.</p></article>
+        <article><h3>Isolation checks</h3><p>Customers see their own orders. Staff access is limited to the exact café and role assigned to them.</p></article>
+        <article><h3>Release checks</h3><p>Verify retry and concurrency behavior, historical prices after menu edits, and customer review when a quote changes.</p></article>
+      </div>
+    </section>
+    <section class="slide sand" id="slide-8" aria-labelledby="title-8">
+      <div class="eyebrow">Operations roadmap</div>
+      <h2 id="title-8">Grow beyond pickup in complete workflows.</h2>
+      <p class="lede">Each expansion has a clear operating decision.</p>
+      <div class="cards">
+        <article><h3>Dine-in</h3><p>Table sessions, waiter orders, QR ordering, and billing ship together.</p></article>
+        <article><h3>Online payments</h3><p>Choose a launch market and provider. Verify webhooks, handle retries, and support refunds and reconciliation.</p></article>
+        <article><h3>Delivery</h3><p>Decide who fulfills delivery and how it is priced before enabling it.</p></article>
+      </div>
+    </section>
+    <section class="slide sage" id="slide-9" aria-labelledby="title-9">
+      <div class="eyebrow">Discovery and community roadmap</div>
+      <h2 id="title-9">Make it useful between visits.</h2>
+      <p class="lede">Grow discovery and community after the pilot validates pickup.</p>
+      <div class="cards">
+        <article><h3>Discovery</h3><p>Favorites, ratings, reviews, maps, and rule-based recommendations.</p></article>
+        <article><h3>Café growth</h3><p>Promotions, events, reservations, and owner analytics.</p></article>
+        <article><h3>Social and messaging</h3><p>Feed, follows, posts, photo and video uploads, comments, saves, sharing, and messaging. Add privacy, reporting, and moderation controls.</p></article>
+      </div>
+    </section>
+    <section class="slide dark" id="slide-10" aria-labelledby="title-10">
+      <div class="eyebrow">Pilot invitation</div>
+      <h2 id="title-10">Help shape CaféHub at the counter.</h2>
+      <p class="lede">We're looking for café teams to try the pickup workflow and tell us what would make it useful during real service.</p>
+      <div class="cards">
+        <article><h3>Set up one café</h3><p>Publish a menu and describe the space with attributes customers can use.</p></article>
+        <article><h3>Run a pickup</h3><p>Place a test order and take it through preparation, payment, and handoff.</p></article>
+        <article><h3>Decide what to build next</h3><p>Track completed pickups, preparation time, and repeat orders. Add notifications as workflows need them. Keep loyalty, split bills, and advanced personalization optional.</p></article>
+      </div>
+    </section>
+  </main>
 </body>
 </html>

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { t as translate, type Locale, type MessageKey } from "@/lib/i18n";
 
@@ -68,4 +68,45 @@ export function LanguageSwitch() {
 export function LanguageSwitchButton({ locale, onChange }: { locale: Locale; onChange: (locale: Locale) => void }) {
   const presentation = languageSwitchPresentation(locale);
   return <button type="button" className="language-switch" aria-label={presentation.ariaLabel} onClick={() => onChange(presentation.next)}>{presentation.label}</button>;
+}
+
+export function useVisiblePolling(load: (signal: AbortSignal) => Promise<void>) {
+  const refresh = useRef<() => Promise<void>>(undefined);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let active: AbortController | undefined;
+
+    function pause() {
+      clearTimeout(timer);
+      active?.abort();
+      active = undefined;
+    }
+
+    async function run() {
+      pause();
+      if (document.hidden) return;
+      const request = new AbortController();
+      active = request;
+      try {
+        await load(request.signal);
+      } finally {
+        if (active === request) {
+          active = undefined;
+          timer = setTimeout(run, 5000);
+        }
+      }
+    }
+
+    refresh.current = run;
+    document.addEventListener("visibilitychange", run);
+    void run();
+    return () => {
+      pause();
+      document.removeEventListener("visibilitychange", run);
+      refresh.current = undefined;
+    };
+  }, [load]);
+
+  return useCallback(async () => refresh.current?.(), []);
 }

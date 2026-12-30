@@ -45,6 +45,10 @@ Signup roles and approval now use `applications.review`; the platform owner acco
 
 Latest Phase 2A defect verification: 14 unit tests and 47 PostgreSQL integration tests passed with 0 failures and 0 skips; the integration runner reset `cafehub_test` and applied all three migrations. Case-insensitive email uniqueness is enforced in PostgreSQL, duplicate registration returns 409 by owner decision, reset requests return a uniform 200 with neutral feedback, and login throttling supplies a retry time. Raw HTTP and cookie replay evidence is in `docs/VERIFICATION_PHASE_2A_FIX.md`. TypeScript check and production build passed. `cafehub_dev` migration status is up to date and its schema drift check found no differences. Development seed ran successfully without resetting existing café/menu data. Production startup intentionally refuses until a real email provider adapter is added.
 
+## Roadmap preview
+
+The web navigation links to /preview. This bilingual demo uses sample data for discovery, growth, community, notifications, and extras. Photo and video previews stay in the browser. The existing operational moderation queue remains separate.
+
 ## Audit follow-up
 
 Seed reruns preserve existing roles, memberships, café settings, hours, and menu data. The staff queue sends only the fields it needs and shows actions supported by the caller role. Concurrent recovery and verification requests are serialized per account. See `docs/TESTING_STAGE_A.md` for test database setup.

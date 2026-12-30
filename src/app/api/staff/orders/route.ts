@@ -5,10 +5,19 @@ import { prisma } from "@/lib/prisma";
 export async function GET(request: Request) {
   try {
     const { memberships } = await authorizationGuard(request, "cafe.orders.read");
+    const rolesByCafe = new Map<string, Set<string>>();
+    for (const { cafeId, role } of memberships) {
+      const roles = rolesByCafe.get(cafeId);
+      if (roles) roles.add(role);
+      else rolesByCafe.set(cafeId, new Set([role]));
+    }
+    const completedCafeIds = Array.from(rolesByCafe)
+      .filter(([, roles]) => roles.has("OWNER") || roles.has("MANAGER"))
+      .map(([cafeId]) => cafeId);
     const orders = await prisma.order.findMany({
       where: { OR: [
-        { cafeId: { in: memberships.map(member => member.cafeId) }, status: { in: ["PENDING", "ACCEPTED", "PREPARING", "READY"] } },
-        { cafeId: { in: memberships.filter(member => member.role === "OWNER" || member.role === "MANAGER").map(member => member.cafeId) }, status: "COMPLETED" },
+        { cafeId: { in: Array.from(rolesByCafe.keys()) }, status: { in: ["PENDING", "ACCEPTED", "PREPARING", "READY"] } },
+        { cafeId: { in: completedCafeIds }, status: "COMPLETED" },
       ] },
       select: {
         id: true, cafeId: true, status: true, paymentStatus: true, totalMinor: true, currency: true, createdAt: true, note: true,
@@ -19,17 +28,17 @@ export async function GET(request: Request) {
       take: 100,
     });
     return NextResponse.json(orders.map(({ paymentStatus, totalMinor, currency, ...order }) => {
-      const roles = memberships.filter(member => member.cafeId === order.cafeId).map(member => member.role);
-      const owner = roles.includes("OWNER");
+      const roles = rolesByCafe.get(order.cafeId);
+      const owner = roles?.has("OWNER") ?? false;
       return {
         ...order,
         paymentStatus: owner ? paymentStatus : null,
         totalMinor: owner ? totalMinor : null,
         currency: owner ? currency : null,
-        canPrepare: owner || roles.includes("KITCHEN"),
+        canPrepare: owner || (roles?.has("KITCHEN") ?? false),
         canSettle: owner,
         canReject: owner,
-        canViewReceipt: owner || roles.includes("MANAGER"),
+        canViewReceipt: owner || (roles?.has("MANAGER") ?? false),
       };
     }));
   } catch (error) {

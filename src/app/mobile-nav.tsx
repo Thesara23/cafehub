@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Search, ShoppingBag, Store, UserRound, type LucideIcon } from "lucide-react";
+import { Compass, Search, ShoppingBag, Store, UserRound, type LucideIcon } from "lucide-react";
 import { useLanguage } from "./language-provider";
 
 type NavItem = { href: string; label: string; icon: LucideIcon; active: boolean };
@@ -67,6 +67,8 @@ export default function MobileNav({
       },
     ];
   }
+
+  items.splice(1, 0, { href: "/preview", label: t("nav.preview"), icon: Compass, active: pathname === "/preview" });
 
   return (
     <nav className="mobile-nav" aria-label={t("nav.mobile")}>
